@@ -10,6 +10,13 @@ import {Test} from "forge-std/Test.sol";
 import "{{IMPORT}}";
 import {AuswegEvalToken} from "./ReplayToken.sol";
 
+/// Foundry's state cheatcodes, called through this interface: forge-std's Vm
+/// declares them only from 1.9, and contest projects pin older forge-std.
+interface IAuswegEvalStates {
+    function snapshotState() external returns (uint256);
+    function revertToState(uint256 snapshotId) external returns (bool);
+}
+
 interface IAuswegEvalVault {
     function balanceOf(address) external view returns (uint256);
     function deposit(uint256, address) external returns (uint256);
@@ -96,6 +103,7 @@ contract AuswegEvalHandler is Test {
 /// The deployment and the three exit properties, shared by the search and
 /// by every replay.
 abstract contract AuswegEvalExits is Test {
+    IAuswegEvalStates internal constant STATES = IAuswegEvalStates(VM_ADDRESS);
     IAuswegEvalVault internal vault;
     AuswegEvalToken internal token;
     AuswegEvalHandler internal handler;
@@ -119,7 +127,7 @@ abstract contract AuswegEvalExits is Test {
             address u = users[k];
             uint256 s = vault.balanceOf(u);
             if (s == 0) continue;
-            uint256 snap = vm.snapshotState();
+            uint256 snap = STATES.snapshotState();
             uint256 quoted = vault.previewRedeem(s);
             uint256 before = token.balanceOf(u);
             vm.prank(u);
@@ -130,7 +138,7 @@ abstract contract AuswegEvalExits is Test {
             } catch {
                 revert("exit redeem: the call reverted");
             }
-            vm.revertToState(snap);
+            STATES.revertToState(snap);
         }
     }
 
@@ -141,7 +149,7 @@ abstract contract AuswegEvalExits is Test {
             address u = users[k];
             uint256 m = vault.maxRedeem(u);
             if (m == 0) continue;
-            uint256 snap = vm.snapshotState();
+            uint256 snap = STATES.snapshotState();
             uint256 quoted = vault.previewRedeem(m);
             uint256 held = vault.balanceOf(u);
             vm.prank(u);
@@ -151,7 +159,7 @@ abstract contract AuswegEvalExits is Test {
             } catch {
                 revert("exit max_redeem: the call reverted");
             }
-            vm.revertToState(snap);
+            STATES.revertToState(snap);
         }
     }
 
@@ -162,7 +170,7 @@ abstract contract AuswegEvalExits is Test {
             address u = users[k];
             uint256 w = vault.maxWithdraw(u);
             if (w == 0) continue;
-            uint256 snap = vm.snapshotState();
+            uint256 snap = STATES.snapshotState();
             uint256 quoted = vault.previewWithdraw(w);
             uint256 before = token.balanceOf(u);
             vm.prank(u);
@@ -172,7 +180,7 @@ abstract contract AuswegEvalExits is Test {
             } catch {
                 revert("exit withdraw: the call reverted");
             }
-            vm.revertToState(snap);
+            STATES.revertToState(snap);
         }
     }
 }

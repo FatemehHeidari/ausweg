@@ -460,7 +460,7 @@ def target_class(result, classes, confirmed):
 
 # -------------------------------------------------------------------- replay
 
-def confirm(run, project, target_path, contract, abi, checks, budget, logdir, tag, original=None):
+def confirm(run, project, target_path, contract, abi, checks, budget, logdir, tag, original=None, asset=None):
     """Search for each exit check's failure from deployment, and replay it,
     within the target's replay budget. Each failure is replayed as soon as a
     campaign finds it, before the search goes on for the others, so a check
@@ -475,11 +475,11 @@ def confirm(run, project, target_path, contract, abi, checks, budget, logdir, ta
             out[c] = {"confirmed": False, "why": "not an exit property: the replay checks exit properties only"}
     if not wanted:
         return out
-    why = replay.install(project, target_path, contract, abi)
+    why = replay.install(project, target_path, contract, abi, asset)
     if why:
         return {c: {"confirmed": False, "why": f"no replay: {why}"} for c in wanted} | out
     if original:
-        replay.install(original, target_path, contract, abi)
+        replay.install(original, target_path, contract, abi, asset)
 
     def replay_it(c, f, campaigns):
         name = f"AuswegEvalTrace_{re.sub(r'[^A-Za-z0-9_]', '_', tag)}_{c[len('check_exit_'):]}"
@@ -712,7 +712,8 @@ def run_target(run, t, original_hash):
     classes = check_classes(clean)
     replay_budget = ReplayBudget(limits["replay_seconds"])
     claimed = [c for c, v in classes.items() if v == "counterexample"]
-    confirmations = confirm(run, work, t["contract"], name, abi, claimed, replay_budget, logs, "target")
+    confirmations = confirm(run, work, t["contract"], name, abi, claimed, replay_budget, logs, "target",
+                            asset=replay.asset_index(clean["report"]))
     confirmed = {c for c, v in confirmations.items() if v.get("confirmed")}
     res.update({
         "class": target_class(clean, classes, confirmed),
@@ -832,7 +833,7 @@ def run_mutants(run, t, work, name, abi, classes, replay_budget, logs, hooks, li
             broken = [c for c in proved if mclasses.get(c) == "counterexample"]
             paused = time.monotonic()
             conf = confirm(run, mdir, t["contract"], name, abi, broken, replay_budget, mlogs, f"m{k:03d}",
-                           original=work)
+                           original=work, asset=replay.asset_index(r["report"]))
             # The replays are charged to the replay budget: the mutation clock
             # waits for them, so they take nothing from the mutants after.
             window.end += time.monotonic() - paused

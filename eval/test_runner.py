@@ -122,6 +122,58 @@ class Erc7540CounterexamplesSayTheyHaveNoReplay(unittest.TestCase):
         self.assertIn("not an exit property", out["check_keeps_deposit"]["why"])
 
 
+class TheReplayUsesTheAssetAuswegFound(unittest.TestCase):
+    """Pilot 1's rerun: ausweg found LoopFi's asset, `address _liquidityPool`,
+    by deploying the vault, but the replay picked the asset by name, found
+    none, and left all three exit counterexamples unconfirmed."""
+
+    LOOPFI = [{"type": "constructor", "inputs": [
+        {"name": "_liquidityPool", "type": "address", "internalType": "address"},
+        {"name": "_name", "type": "string", "internalType": "string"},
+        {"name": "_symbol", "type": "string", "internalType": "string"}]}]
+
+    def test_the_reported_argument_is_the_asset(self):
+        self.assertEqual(replay.ctor_args(self.LOOPFI),
+                         (None, "0 constructor parameters take the asset; the replay needs one"))
+        report = {"reports": [{"asset_argument": "_liquidityPool (argument 0)"}]}
+        self.assertEqual(replay.asset_index(report), 0)
+        self.assertEqual(replay.ctor_args(self.LOOPFI, replay.asset_index(report)),
+                         ('address(token), "AUSWEG", "AUSWEG"', None))
+
+    def test_a_reported_asset_turns_a_token_named_argument_into_an_address(self):
+        abi = [{"type": "constructor", "inputs": [
+            {"name": "rewardToken", "type": "address", "internalType": "address"},
+            {"name": "asset_", "type": "address", "internalType": "contract IERC20"}]}]
+        self.assertEqual(replay.ctor_args(abi, 1),
+                         ("address(uint160(0x7EA50 + 0)), IERC20(address(token))", None))
+
+    def test_an_unnamed_parameter_is_reported_by_position_alone(self):
+        self.assertEqual(replay.asset_index({"reports": [{"asset_argument": "argument 2"}]}), 2)
+        self.assertEqual(replay.asset_index({"reports": [{"asset_argument": "pool (argument 1)"}]}), 1)
+        self.assertIsNone(replay.asset_index({"reports": [{"asset_argument": "argument"}]}))
+
+    def test_no_reported_asset_keeps_the_name_rule(self):
+        self.assertIsNone(replay.asset_index({"reports": [{}]}))
+        self.assertIsNone(replay.asset_index(None))
+        oz = [{"type": "constructor", "inputs": [
+            {"name": "asset_", "type": "address", "internalType": "contract IERC20"}]}]
+        self.assertEqual(replay.ctor_args(oz, None), ("IERC20(address(token))", None))
+
+
+class TheSearchNeedsNoNewForgeStd(unittest.TestCase):
+    """Pilot 1's rerun: Concrete's forge-std predates vm.snapshotState, so the
+    search did not compile, forge ran no test, and the exits stayed unconfirmed."""
+
+    def test_the_state_cheatcodes_go_through_an_interface_of_its_own(self):
+        src = files.read_text(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                           "templates", "Erc4626Replay.sol"))
+        self.assertNotIn("vm.snapshotState", src)
+        self.assertNotIn("vm.revertToState", src)
+        self.assertEqual(src.count("STATES.snapshotState()"), 3)
+        self.assertEqual(src.count("STATES.revertToState(snap)"), 3)
+        self.assertIn("IAuswegEvalStates internal constant STATES = IAuswegEvalStates(VM_ADDRESS);", src)
+
+
 class TheSearchReadsEachInvariant(Tmp):
     """forge 1.9 runs a contract's invariants as one test, named after the
     first. A search for two or three exit properties read only that name, so

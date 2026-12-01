@@ -40,11 +40,13 @@ def erc7540_exit(check):
     return check in ERC7540_EXITS or check.startswith(ERC7540_OTHERS)
 
 
-def ctor_args(abi):
+def ctor_args(abi, asset=None):
     """The constructor arguments of the replay's deployment, by ausweg's rule
     for its proof: the asset parameter gets the token; another number gets 1,
     a bool false, a string "AUSWEG", another address a fixed address with no
-    code. Returns (expression, None) or (None, why not)."""
+    code. `asset` is the argument ausweg found by deploying the vault, when
+    it reports one; without it, the asset is picked by name and type, as
+    ausweg does first. Returns (expression, None) or (None, why not)."""
     ctor = next((x for x in abi if x.get("type") == "constructor"), {"inputs": []})
     args, tokens, k = [], 0, 0
     for i, p in enumerate(ctor["inputs"]):
@@ -53,7 +55,7 @@ def ctor_args(abi):
         if ty == "address":
             contract_type = internal[len("contract "):] if internal.startswith("contract ") else None
             tokenish = any(w in name for w in ("asset", "token", "underlying"))
-            if tokenish or (i == 0 and contract_type):
+            if i == asset if asset is not None else (tokenish or (i == 0 and contract_type)):
                 tokens += 1
                 args.append(f"{contract_type}(address(token))" if contract_type else "address(token)")
             else:
@@ -73,9 +75,18 @@ def ctor_args(abi):
     return ", ".join(args), None
 
 
-def install(project, target_path, contract, abi):
+def asset_index(report):
+    """The constructor argument ausweg's report says asset() returned: both
+    "_liquidityPool (argument 0)" and, for an unnamed parameter, "argument 0"
+    give 0. None when it reports none."""
+    reports = (report or {}).get("reports") or [{}]
+    m = re.search(r"(?:^|\()argument (\d+)\)?$", reports[0].get("asset_argument") or "")
+    return int(m.group(1)) if m else None
+
+
+def install(project, target_path, contract, abi, asset=None):
     """Write the search into the project. Returns None, or why it cannot."""
-    args, why = ctor_args(abi)
+    args, why = ctor_args(abi, asset)
     if why:
         return why
     d = os.path.join(project, REPLAY_DIR)
