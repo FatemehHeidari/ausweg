@@ -98,6 +98,17 @@ label = "the asset argument found by deploying the vault, as for LoopFi's Stakin
 expect = { asset_argument = "_liquidityPool (argument 0)", checks = { check_init = "proved", check_exit_redeem = "proved" } }
 test_hooks = { only_checks = ["check_init", "check_exit_redeem"], baseline_solvers = [] }
 
+# Pilot 1's Concrete failure: with four constructor addresses besides the
+# asset, the proof's invariant was too deep for solc without via-IR, and the
+# proof did not compile.
+[[target]]
+id = "many-holders"
+project = "/tmp/eval-smoke/project"
+contract = "src/ManyHoldersVault.sol"
+label = "four constructor addresses besides the asset, as for Concrete's ProtectStrategy"
+expect = { checks = { check_init = "proved", check_exit_redeem = "proved" } }
+test_hooks = { only_checks = ["check_init", "check_exit_redeem"], baseline_solvers = [] }
+
 # keeps withdraw on SolmateVaultBug proved in about 53 s in three runs and hit
 # its 600 s cap in a fourth. It runs three more times here, alone, so a smoke
 # run records how its outcome, time and path count vary on the machine. Either

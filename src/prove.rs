@@ -636,31 +636,24 @@ pub fn render(
     token_holders.extend(passive.iter().map(String::as_str));
     let mut share_holders = vec!["alice", "bob", "carol"];
     share_holders.extend(passive.iter().map(String::as_str));
+    // Three locals however many holders there are. One per holder's balance
+    // put Concrete's ProtectStrategy (pilot 1), with four constructor
+    // addresses, at 16: past what solc's code generator reaches without via-IR.
     let mut inv = String::from(
-        "        uint256 supply = asset.totalSupply();\n        if (supply > CAP) return false;\n",
+        "        uint256 supply = asset.totalSupply();\n        if (supply > CAP) return false;\n        uint256 b;\n        uint256 held;\n",
     );
-    let mut terms = Vec::new();
-    for (k, h) in token_holders.iter().enumerate() {
-        inv.push_str(&format!(
-            "        uint256 t{k} = asset.balanceOf({h});\n        if (t{k} > CAP) return false;\n"
-        ));
-        terms.push(format!("t{k}"));
+    for (token, total, holders) in [
+        ("asset", "supply", &token_holders),
+        ("target", "target.totalSupply()", &share_holders),
+    ] {
+        for (k, h) in holders.iter().enumerate() {
+            let add = if k == 0 { "held = b" } else { "held += b" };
+            inv.push_str(&format!(
+                "        b = {token}.balanceOf({h});\n        if (b > CAP) return false;\n        {add};\n"
+            ));
+        }
+        inv.push_str(&format!("        if (held != {total}) return false;\n"));
     }
-    inv.push_str(&format!(
-        "        if ({} != supply) return false;\n",
-        terms.join(" + ")
-    ));
-    let mut terms = Vec::new();
-    for (k, h) in share_holders.iter().enumerate() {
-        inv.push_str(&format!(
-            "        uint256 s{k} = target.balanceOf({h});\n        if (s{k} > CAP) return false;\n"
-        ));
-        terms.push(format!("s{k}"));
-    }
-    inv.push_str(&format!(
-        "        if ({} != target.totalSupply()) return false;\n",
-        terms.join(" + ")
-    ));
     if price {
         inv.push_str("        if (target.totalAssets() < target.totalSupply()) return false;\n");
     }
@@ -2573,5 +2566,47 @@ mod tests {
                 .source
                 .contains("target = new PoolVault(IERC20(address(asset)));")
         );
+    }
+
+    /// Concrete's ProtectStrategy (pilot 1): four constructor addresses
+    /// besides the asset, each a holder the invariant counts.
+    const PROTECT_CTOR: &str = r#"{"type":"constructor","inputs":[{"name":"baseAsset_","type":"address","internalType":"contract IERC20"},{"name":"feeRecipient_","type":"address","internalType":"address"},{"name":"owner_","type":"address","internalType":"address"},{"name":"claimRouter_","type":"address","internalType":"address"},{"name":"vault_","type":"address","internalType":"address"}],"stateMutability":"nonpayable"}"#;
+
+    #[test]
+    fn the_invariant_keeps_three_locals_however_many_holders() {
+        let abi = Abi::parse(&full_vault_abi(PROTECT_CTOR)).unwrap();
+        let p = render(
+            "ProtectStrategy",
+            "../../src/ProtectStrategy.sol",
+            &abi,
+            true,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            p.other_holders,
+            ["feeRecipient", "owner", "claimRouter", "vault"]
+        );
+        let start = p.source.find("function _inv()").unwrap();
+        let body = &p.source[start..start + p.source[start..].find("\n    }\n").unwrap()];
+        // One local per balance made 16, and solc stopped with "Stack too deep".
+        assert_eq!(body.matches("uint256 ").count(), 3, "{body}");
+        // Every balance is still bounded and counted: 8 asset holders, 7 share holders.
+        assert_eq!(
+            body.matches("if (b > CAP) return false;").count(),
+            15,
+            "{body}"
+        );
+        for h in ["alice", "address(target)", "feeRecipient", "vault"] {
+            assert!(body.contains(&format!("b = asset.balanceOf({h});")), "{h}");
+        }
+        for h in ["alice", "carol", "owner", "claimRouter", "vault"] {
+            assert!(body.contains(&format!("b = target.balanceOf({h});")), "{h}");
+        }
+        assert!(!body.contains("b = target.balanceOf(address(target));"));
+        assert_eq!(body.matches("held = b;").count(), 2);
+        assert!(body.contains("if (held != supply) return false;"));
+        assert!(body.contains("if (held != target.totalSupply()) return false;"));
+        assert!(body.contains("if (target.totalAssets() < target.totalSupply()) return false;"));
     }
 }
