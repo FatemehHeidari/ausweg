@@ -262,6 +262,12 @@ pub trait Forge {
     fn build(&self, repo: &Path) -> Result<BuildResult>;
     /// Run only the tests in `test_file` (path relative to `repo`).
     fn test(&self, repo: &Path, test_file: &str) -> Result<TestResult>;
+    /// As `test`, but building as Halmos builds (the AST and the same extra
+    /// outputs), so that Halmos finds the build up to date afterwards instead
+    /// of compiling the whole project again. The default is `test`.
+    fn test_with_halmos_build(&self, repo: &Path, test_file: &str) -> Result<TestResult> {
+        self.test(repo, test_file)
+    }
     /// Build and report errors with positions. The default has no positions.
     fn build_json(&self, repo: &Path) -> Result<BuildJson> {
         let b = self.build(repo)?;
@@ -319,6 +325,23 @@ impl Forge for ForgeCli {
             args.extend(["--fuzz-seed", seed.as_str()]);
         }
         let (_, output) = self.run(repo, &args)?;
+        Ok(parse_test_output(&output))
+    }
+
+    fn test_with_halmos_build(&self, repo: &Path, test_file: &str) -> Result<TestResult> {
+        let _ = std::fs::remove_dir_all(repo.join("cache").join("invariant"));
+        let (_, output) = self.run(
+            repo,
+            &[
+                "test",
+                "--ast",
+                "--extra-output",
+                "storageLayout",
+                "metadata",
+                "--match-path",
+                test_file,
+            ],
+        )?;
         Ok(parse_test_output(&output))
     }
 

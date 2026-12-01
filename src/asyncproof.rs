@@ -774,6 +774,7 @@ pub fn render(
         unchecked,
         other_holders: Vec::new(),
         exit: None,
+        asset_argument: None,
     })
 }
 

@@ -11,7 +11,7 @@ The proof is about a model of the vault's world: three users and the owner, and 
 A vault is supported when the proof can deploy it and drive it in that world:
 
 - It has the ERC-4626 functions the proof calls, and an ERC-7540 vault the request functions too. A vault missing one is refused, with the names.
-- One constructor parameter takes the asset. Each other one gets a fixed value: 1 for a number, `false`, `"AUSWEG"`, or a fixed address with no code. The proof covers the vault deployed with those values; a parameter of another type is refused.
+- One constructor parameter takes the asset. Each other one gets a fixed value: 1 for a number, `false`, `"AUSWEG"`, or a fixed address with no code. The proof covers the vault deployed with those values; a parameter of another type is refused. The asset is the one address parameter named for a token (`asset`, `token`, `underlying`) or a first parameter typed as a contract; when there is no such parameter, or more than one, ausweg deploys the vault in a forge test with a mock token at every address parameter and takes the one `asset()` returns.
 - It calls no contract but its asset. The proof deploys only the vault and a mock asset, so a strategy or an oracle would be an address with no code: such a vault is outside the model.
 - An ERC-7540 vault keeps one request per controller, at id 0, made claimable by `fulfillRedeem(address controller, uint256 shares)` or by time. Refused: a vault that numbers its requests, fulfils them another way (a wrapper can add `fulfillRedeem`), takes a constructor address besides the asset, or sets assets aside at the request but needs the owner to fulfil it.
 

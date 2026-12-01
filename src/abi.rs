@@ -98,6 +98,10 @@ impl Item {
 #[derive(Debug, Clone)]
 pub struct Abi {
     pub items: Vec<Item>,
+    /// The constructor argument the vault takes as its asset, when ausweg
+    /// learned it by deploying the vault (prove's asset probe). None: the
+    /// argument is picked by its name and type alone.
+    pub asset_arg: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -108,7 +112,10 @@ struct Artifact {
 impl Abi {
     pub fn parse(json: &str) -> Result<Self> {
         let a: Artifact = serde_json::from_str(json).context("artifact has no readable `abi`")?;
-        Ok(Self { items: a.abi })
+        Ok(Self {
+            items: a.abi,
+            asset_arg: None,
+        })
     }
 
     /// Reads `out/<file_name>/<contract>.json` under the repo.

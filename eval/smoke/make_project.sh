@@ -22,7 +22,7 @@ ln -s "$deps/solmate" "$dest/lib/solmate"
 fetch "$dest/lib/openzeppelin-contracts" https://github.com/OpenZeppelin/openzeppelin-contracts 5fd1781b1454fd1ef8e722282f86f9293cacf256
 cd "$dest"
 cp "$repo/examples/SolmateVault.sol" "$repo/examples/SolmateVaultBug.sol" "$repo/examples/LoopVault.sol" \
-    "$repo/eval/smoke/OZVault.sol" src/
+    "$repo/eval/smoke/OZVault.sol" "$repo/eval/smoke/PoolVault.sol" src/
 cat > foundry.toml <<'TOML'
 [profile.default]
 src = "src"

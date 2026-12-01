@@ -87,6 +87,17 @@ label = "incomplete: Halmos's loop bound cuts paths of ping, with ausweg smt and
 expect = { checks = { check_keeps_ping = "incomplete" }, baselines = ["yices", "bitwuzla", "cvc5-int"], baseline_checks = { yices = { check_keeps_ping = "incomplete" }, bitwuzla = { check_keeps_ping = "incomplete" }, cvc5-int = { check_keeps_ping = "incomplete" } } }
 test_hooks = { only_checks = ["check_keeps_ping"] }
 
+# Pilot 1's LoopFi refusal: neither the name nor the type of the constructor's
+# address argument marks it as the asset, so ausweg deploys the vault with a
+# mock token there and asks asset().
+[[target]]
+id = "asset-by-deployment"
+project = "/tmp/eval-smoke/project"
+contract = "src/PoolVault.sol"
+label = "the asset argument found by deploying the vault, as for LoopFi's StakingLPEth"
+expect = { asset_argument = "_liquidityPool (argument 0)", checks = { check_init = "proved", check_exit_redeem = "proved" } }
+test_hooks = { only_checks = ["check_init", "check_exit_redeem"], baseline_solvers = [] }
+
 # keeps withdraw on SolmateVaultBug proved in about 53 s in three runs and hit
 # its 600 s cap in a fourth. It runs three more times here, alone, so a smoke
 # run records how its outcome, time and path count vary on the machine. Either

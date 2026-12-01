@@ -35,6 +35,15 @@ def described(r, name):
             f"{paths[0] if paths else 'no'} paths")
 
 
+def asset_argument(report):
+    """The constructor argument ausweg's report says asset() returned, or None."""
+    try:
+        reports = files.read_json(report).get("reports") or [{}]
+    except (OSError, ValueError):
+        return None
+    return reports[0].get("asset_argument")
+
+
 BASELINE_CLASSES = ("proved", "counterexample", "timeout", "incomplete", "vacuous", "unfinished", "error")
 
 
@@ -166,6 +175,10 @@ def main():
         for c, want in e.get("checks", {}).items():
             got = (r.get("checks") or {}).get(c)
             check(t["id"], f"{c} is {want}", got == want, got)
+        if "asset_argument" in e:
+            got = asset_argument(os.path.join(a.out, t["id"], "logs", "prove.report.json"))
+            check(t["id"], f"the asset is {e['asset_argument']}, found by deploying the vault",
+                  got == e["asset_argument"], got)
         for c in e.get("confirmed", []):
             rp = (r.get("replays") or {}).get(c, {})
             ev = (f"replay {rp.get('trace', '?').split('/')[-1]}: {rp.get('on_target', {}).get('reason')}; "

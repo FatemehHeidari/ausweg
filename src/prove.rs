@@ -19,7 +19,7 @@
 
 use crate::abi::{Abi, Item, Param};
 use crate::baseline::{Sandbox, Target};
-use crate::forge::Forge;
+use crate::forge::{Forge, TestResult};
 use crate::mutate;
 use crate::plan::{self, CtorValue};
 use crate::scaffold;
@@ -138,6 +138,11 @@ pub struct ProveReport {
     pub test_file: String,
     /// Addresses the invariant counts as holders, besides the three users.
     pub other_holders: Vec<String>,
+    /// The constructor argument taken as the asset because the vault's
+    /// asset() returned it, deployed with a mock token at each address
+    /// argument; set only when the arguments' names and types did not settle it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset_argument: Option<String>,
     pub price_at_least_one: bool,
     /// Amount arguments limited to 2^128 (`--bound-amounts`).
     pub amounts_bounded: bool,
@@ -346,6 +351,9 @@ pub struct Proof {
     /// For an ERC-7540 vault: how a request becomes claimable, and what the
     /// probe saw the vault do with one.
     pub exit: Option<AsyncExit>,
+    /// The constructor argument taken as the asset because asset() returned
+    /// it, when its name and type did not settle it.
+    pub asset_argument: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -391,15 +399,21 @@ fn keeps_check(item: &Item, name: &str, bound: bool) -> Option<String> {
 
 /// The constructor's arguments in the proof's deployment, and the fixed
 /// addresses made for its non-token address parameters (a fee treasury).
+/// The asset is the argument the asset probe found (`abi.asset_arg`) or,
+/// with no probe, the one its name or type marks as a token.
 pub(crate) fn ctor_args(abi: &Abi) -> Result<(String, Vec<String>)> {
     let params = abi.constructor();
     let mut ctor = Vec::new();
     let mut passive: Vec<String> = Vec::new();
     let mut tokens = 0;
     for (i, p) in params.iter().enumerate() {
-        let v = plan::default_ctor_value(i, p).with_context(|| {
-            format!("constructor parameter {} ({}) has no default", p.name, p.ty)
-        })?;
+        let v = match abi.asset_arg {
+            Some(a) if p.is_address() && i == a => CtorValue::MockToken,
+            Some(_) if p.is_address() => CtorValue::NewAddress,
+            _ => plan::default_ctor_value(i, p).with_context(|| {
+                format!("constructor parameter {} ({}) has no default", p.name, p.ty)
+            })?,
+        };
         ctor.push(match v {
             CtorValue::MockToken => {
                 tokens += 1;
@@ -416,18 +430,184 @@ pub(crate) fn ctor_args(abi: &Abi) -> Result<(String, Vec<String>)> {
             }
             CtorValue::Number(n) => n,
             CtorValue::Bool(b) => b.to_string(),
-            CtorValue::Str(s) => format!(
-                "\"{}\"",
-                s.chars()
-                    .filter(|c| c.is_ascii_alphanumeric() || *c == ' ')
-                    .collect::<String>()
-            ),
+            CtorValue::Str(s) => str_literal(&s),
         });
     }
     if tokens == 0 {
         bail!("no constructor parameter takes the asset token");
     }
     Ok((ctor.join(", "), passive))
+}
+
+/// A constructor's string argument as Solidity source, kept to letters,
+/// digits and spaces.
+fn str_literal(s: &str) -> String {
+    format!(
+        "\"{}\"",
+        s.chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == ' ')
+            .collect::<String>()
+    )
+}
+
+/// How many constructor arguments the name rule takes as the asset: an
+/// address argument named for a token (asset, token, underlying), or a first
+/// argument typed as a contract.
+fn named_assets(abi: &Abi) -> usize {
+    abi.constructor()
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| matches!(plan::default_ctor_value(*i, p), Some(CtorValue::MockToken)))
+        .count()
+}
+
+/// Test names in the asset probe: `test_asset_is_<i>` passes when the vault's
+/// `asset()` returns constructor argument i.
+const ASSET_PROBE_TEST: &str = "test_asset_is_";
+
+pub(crate) fn asset_probe_file(contract: &str) -> String {
+    format!("{contract}.asset.t.sol")
+}
+
+/// A forge test that deploys the vault with a mock token of its own at every
+/// address argument, and every other argument as the proof sets it, then
+/// asks `asset()`: `test_asset_is_<i>` passes for the argument whose token
+/// comes back. Err says why there is no probe to run.
+pub(crate) fn asset_probe_source(
+    contract: &str,
+    import_path: &str,
+    abi: &Abi,
+) -> std::result::Result<String, String> {
+    let mut decls = String::new();
+    let mut deploys = String::new();
+    let mut tests = String::new();
+    let mut args = Vec::new();
+    for (i, p) in abi.constructor().iter().enumerate() {
+        if p.is_address() {
+            decls.push_str(&format!("    AuswegToken internal m{i};\n"));
+            deploys.push_str(&format!("        m{i} = new AuswegToken();\n"));
+            args.push(typed(p, &format!("address(m{i})")));
+            tests.push_str(&format!(
+                "\n    function {ASSET_PROBE_TEST}{i}() public {{\n        assertEq(address(target.asset()), address(m{i}));\n    }}\n"
+            ));
+            continue;
+        }
+        args.push(match plan::default_ctor_value(i, p) {
+            Some(CtorValue::Number(n)) => n,
+            Some(CtorValue::Bool(b)) => b.to_string(),
+            Some(CtorValue::Str(s)) => str_literal(&s),
+            _ => {
+                return Err(format!(
+                    "ausweg has no value for constructor parameter {} ({})",
+                    p.name, p.ty
+                ));
+            }
+        });
+    }
+    if tests.is_empty() {
+        return Err("the constructor takes no address".to_string());
+    }
+    Ok(format!(
+        r#"// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.0;
+
+// Written by ausweg: which constructor argument {contract} takes as its asset.
+// Each address argument gets a mock token of its own, and the test that passes
+// names the argument whose token asset() returns. ausweg deletes this file
+// once it has read the result.
+
+import {{Test}} from "forge-std/Test.sol";
+import "{import_path}";
+import {{AuswegToken}} from "./{token_file}";
+
+contract {contract}AssetProbe is Test {{
+{decls}    {contract} internal target;
+
+    function setUp() public {{
+{deploys}        target = new {contract}({args});
+    }}
+{tests}}}
+"#,
+        token_file = scaffold::TOKEN_FILE,
+        args = args.join(", "),
+    ))
+}
+
+/// The argument whose token `asset()` returned, from the probe's result;
+/// Err says why the probe did not tell.
+fn probed_asset(r: &TestResult) -> std::result::Result<usize, String> {
+    let passed: Vec<usize> = r
+        .passed
+        .iter()
+        .filter_map(|t| t.strip_prefix(ASSET_PROBE_TEST)?.parse().ok())
+        .collect();
+    if let [i] = passed[..] {
+        return Ok(i);
+    }
+    if !r.ran {
+        return Err(format!(
+            "the probe did not compile or run:\n{}",
+            log_tail(&r.output)
+        ));
+    }
+    if let Some(f) = r.failed.iter().find(|f| f.name == "setUp") {
+        return Err(format!(
+            "the vault did not deploy with a mock token at each address argument ({})",
+            f.reason
+        ));
+    }
+    let why = r.failed.first().map(|f| f.reason.as_str()).unwrap_or("");
+    Err(format!(
+        "asset() returned none of the constructor's address arguments ({why})"
+    ))
+}
+
+/// Settles which constructor argument is the asset when the name rule does
+/// not pick exactly one, as with LoopFi's `address _liquidityPool`: deploys
+/// the vault in a forge test with a mock token at every address argument and
+/// takes the one `asset()` returns. Returns that argument, for the report.
+fn find_asset(
+    repo: &Path,
+    forge: &dyn Forge,
+    contract: &str,
+    import_path: &str,
+    abi: &mut Abi,
+) -> Result<Option<String>> {
+    if named_assets(abi) == 1 {
+        return Ok(None);
+    }
+    let found = match asset_probe_source(contract, import_path, abi) {
+        Err(why) => Err(why),
+        Ok(source) => {
+            let rel = PathBuf::from("test/generated").join(asset_probe_file(contract));
+            fs::write(repo.join(&rel), source)?;
+            // Built as Halmos builds, or Halmos would compile everything again.
+            let result = forge.test_with_halmos_build(repo, &rel.display().to_string());
+            // Halmos builds every file in the project: the probe must not stay.
+            let _ = fs::remove_file(repo.join(&rel));
+            probed_asset(&result?)
+        }
+    };
+    match found {
+        Ok(i) => {
+            abi.asset_arg = Some(i);
+            let name = &abi.constructor()[i].name;
+            let label = if name.is_empty() {
+                format!("argument {i}")
+            } else {
+                format!("{name} (argument {i})")
+            };
+            eprintln!(
+                "note: deployed with a mock token at each address argument, the vault's asset() \
+                 returned {label}; the proof takes it as the asset"
+            );
+            Ok(Some(label))
+        }
+        Err(why) => match ctor_args(abi) {
+            Ok(_) => Ok(None),
+            Err(e) => bail!("{e}, and deploying the vault did not settle it: {why}"),
+        },
+    }
 }
 
 pub fn render(
@@ -782,6 +962,7 @@ contract {c}Proof is Test {{
         unchecked,
         other_holders: passive,
         exit: None,
+        asset_argument: None,
     })
 }
 
@@ -1206,11 +1387,16 @@ fn prepare(
             build.output
         );
     }
-    let abi = Abi::load(repo, file_name, &target.name)?;
+    let mut abi = Abi::load(repo, file_name, &target.name)?;
     let import_path = format!("../../{}", contract.display());
-    let proof = match crate::asyncproof::kind(&abi) {
+    let kind = crate::asyncproof::kind(&abi);
+    match kind {
+        Some(_) => crate::asyncproof::supports(&abi)?,
+        None => supports(&abi)?,
+    }
+    let asset_argument = find_asset(repo, forge, &target.name, &import_path, &mut abi)?;
+    let mut proof = match kind {
         Some(progress) => {
-            crate::asyncproof::supports(&abi)?;
             let stored = crate::abi::load_stored_totals(repo, file_name, &target.name);
             let (style, learned) = probe(
                 repo,
@@ -1258,11 +1444,9 @@ fn prepare(
             });
             p
         }
-        None => {
-            supports(&abi)?;
-            render(&target.name, &import_path, &abi, price, bound_amounts)?
-        }
+        None => render(&target.name, &import_path, &abi, price, bound_amounts)?,
     };
+    proof.asset_argument = asset_argument;
     fs::write(&test_abs, &proof.source)?;
     let proof_contract = format!("{}Proof", target.name);
     Ok(Prepared {
@@ -1382,6 +1566,7 @@ pub fn run(
         contract: contract.display().to_string(),
         test_file: test_rel.display().to_string(),
         other_holders: proof.other_holders,
+        asset_argument: proof.asset_argument,
         price_at_least_one: opts.price,
         amounts_bounded: opts.bound_amounts,
         exit: proof.exit,
@@ -2152,5 +2337,241 @@ mod tests {
         let abi = Abi::parse(r#"{"abi":[{"type":"function","name":"deposit","inputs":[],"outputs":[],"stateMutability":"nonpayable"}]}"#).unwrap();
         let e = supports(&abi).unwrap_err().to_string();
         assert!(e.contains("missing asset"), "{e}");
+    }
+
+    /// LoopFi's StakingLPEth (pilot 1): the asset is `address _liquidityPool`,
+    /// which neither its name nor its type marks as a token.
+    const POOL_CTOR: &str = r#"{"type":"constructor","inputs":[{"name":"_liquidityPool","type":"address","internalType":"address"},{"name":"_name","type":"string","internalType":"string"},{"name":"_symbol","type":"string","internalType":"string"}],"stateMutability":"nonpayable"}"#;
+    const OZ_CTOR: &str = r#"{"type":"constructor","inputs":[{"name":"asset_","type":"address","internalType":"contract IERC20"}],"stateMutability":"nonpayable"}"#;
+
+    fn vault_abi_with(ctor: &str) -> String {
+        assert!(OZ_VAULT_ABI.contains(OZ_CTOR));
+        OZ_VAULT_ABI.replacen(OZ_CTOR, ctor, 1)
+    }
+
+    #[test]
+    fn the_probed_argument_is_the_asset() {
+        let mut abi = Abi::parse(&vault_abi_with(POOL_CTOR)).unwrap();
+        assert_eq!(named_assets(&abi), 0);
+        let e = ctor_args(&abi).unwrap_err().to_string();
+        assert!(
+            e.contains("no constructor parameter takes the asset token"),
+            "{e}"
+        );
+        abi.asset_arg = Some(0);
+        let (ctor, passive) = ctor_args(&abi).unwrap();
+        assert_eq!(ctor, r#"address(asset), "AUSWEG", "AUSWEG""#);
+        assert!(passive.is_empty());
+
+        // Two arguments named for tokens: the probe picks one, and the other
+        // becomes a fixed holder like any other address.
+        let mut abi = Abi::parse(&vault_abi_with(r#"{"type":"constructor","inputs":[{"name":"rewardToken","type":"address","internalType":"address"},{"name":"asset_","type":"address","internalType":"contract IERC20"},{"name":"treasury","type":"address","internalType":"address"}],"stateMutability":"nonpayable"}"#)).unwrap();
+        assert_eq!(named_assets(&abi), 2);
+        let e = ctor_args(&abi).unwrap_err().to_string();
+        assert!(e.contains("supports one asset token"), "{e}");
+        abi.asset_arg = Some(1);
+        let (ctor, passive) = ctor_args(&abi).unwrap();
+        assert_eq!(ctor, "rewardToken, IERC20(address(asset)), treasury");
+        assert_eq!(passive, ["rewardToken", "treasury"]);
+    }
+
+    #[test]
+    fn the_asset_probe_puts_a_mock_token_at_every_address_argument() {
+        let abi = Abi::parse(&vault_abi_with(r#"{"type":"constructor","inputs":[{"name":"pool","type":"address","internalType":"address"},{"name":"fee","type":"uint256","internalType":"uint256"},{"name":"treasury","type":"address","internalType":"contract ITreasury"}],"stateMutability":"nonpayable"}"#)).unwrap();
+        let s = asset_probe_source("PoolVault", "../../src/PoolVault.sol", &abi).unwrap();
+        assert!(s.contains("contract PoolVaultAssetProbe is Test {"));
+        assert!(s.contains(r#"import "../../src/PoolVault.sol";"#));
+        assert!(s.contains("target = new PoolVault(address(m0), 1, ITreasury(address(m2)));"));
+        for i in [0, 2] {
+            assert!(s.contains(&format!("        m{i} = new AuswegToken();")));
+            assert!(s.contains(&format!("function test_asset_is_{i}() public {{")));
+            assert!(s.contains(&format!(
+                "assertEq(address(target.asset()), address(m{i}));"
+            )));
+        }
+        assert!(!s.contains("test_asset_is_1"));
+        let none = Abi::parse(&vault_abi_with(r#"{"type":"constructor","inputs":[{"name":"fee","type":"uint256","internalType":"uint256"}],"stateMutability":"nonpayable"}"#)).unwrap();
+        assert_eq!(
+            asset_probe_source("PoolVault", "../../src/PoolVault.sol", &none).unwrap_err(),
+            "the constructor takes no address"
+        );
+    }
+
+    #[test]
+    fn reads_which_argument_the_probe_found() {
+        let ran = |passed: &[&str], failed: &[(&str, &str)]| TestResult {
+            ran: true,
+            passed: passed.iter().map(|s| s.to_string()).collect(),
+            failed: failed
+                .iter()
+                .map(|(n, r)| crate::forge::Failure {
+                    name: n.to_string(),
+                    reason: r.to_string(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let found = ran(
+            &["test_asset_is_2"],
+            &[("test_asset_is_0", "assertion failed")],
+        );
+        assert_eq!(probed_asset(&found), Ok(2));
+        let e = probed_asset(&ran(&[], &[("setUp", "EvmError: Revert")])).unwrap_err();
+        assert!(
+            e.contains(
+                "did not deploy with a mock token at each address argument (EvmError: Revert)"
+            ),
+            "{e}"
+        );
+        let e = probed_asset(&ran(&[], &[("test_asset_is_0", "assertion failed")])).unwrap_err();
+        assert!(
+            e.contains("asset() returned none of the constructor's address arguments"),
+            "{e}"
+        );
+        let not_built = TestResult {
+            output: "Error: Compiler run failed".into(),
+            ..Default::default()
+        };
+        let e = probed_asset(&not_built).unwrap_err();
+        assert!(e.contains("did not compile or run"), "{e}");
+    }
+
+    /// Builds nothing, and answers the asset probe as `answer` says.
+    struct ProbeForge {
+        answer: TestResult,
+        probes: std::cell::Cell<usize>,
+    }
+
+    impl Forge for ProbeForge {
+        fn build(&self, _: &Path) -> Result<crate::forge::BuildResult> {
+            Ok(crate::forge::BuildResult {
+                ok: true,
+                output: String::new(),
+            })
+        }
+        fn test(&self, _: &Path, _: &str) -> Result<TestResult> {
+            // Built any other way, the probe makes Halmos compile the whole
+            // project again: LoopFi's 311 files took 41 s.
+            panic!("the asset probe must build as Halmos builds");
+        }
+        fn test_with_halmos_build(&self, repo: &Path, test_file: &str) -> Result<TestResult> {
+            self.probes.set(self.probes.get() + 1);
+            assert_eq!(test_file, "test/generated/PoolVault.asset.t.sol");
+            let s = fs::read_to_string(repo.join(test_file))?;
+            assert!(s.contains(r#"target = new PoolVault(address(m0), "AUSWEG", "AUSWEG");"#));
+            Ok(self.answer.clone())
+        }
+    }
+
+    /// OZ_VAULT_ABI with `ctor`, and the ERC-4626 functions it leaves out.
+    fn full_vault_abi(ctor: &str) -> String {
+        let a = |n: &str| format!(r#"{{"name":"{n}","type":"address","internalType":"address"}}"#);
+        let n = |n: &str| format!(r#"{{"name":"{n}","type":"uint256","internalType":"uint256"}}"#);
+        let f = |name: &str, inputs: &[String], out: &str, m: &str| {
+            format!(
+                r#"{{"type":"function","name":"{name}","inputs":[{}],"outputs":[{out}],"stateMutability":"{m}"}}"#,
+                inputs.join(",")
+            )
+        };
+        let (u, b) = (n(""), r#"{"name":"","type":"bool","internalType":"bool"}"#);
+        let extra = [
+            f("asset", &[], &a(""), "view"),
+            f("mint", &[n("shares"), a("receiver")], &u, "nonpayable"),
+            f(
+                "withdraw",
+                &[n("assets"), a("receiver"), a("owner")],
+                &u,
+                "nonpayable",
+            ),
+            f("maxRedeem", &[a("owner")], &u, "view"),
+            f("maxWithdraw", &[a("owner")], &u, "view"),
+            f("previewRedeem", &[n("shares")], &u, "view"),
+            f("previewWithdraw", &[n("assets")], &u, "view"),
+            f("transfer", &[a("to"), n("value")], b, "nonpayable"),
+        ];
+        let abi = vault_abi_with(ctor);
+        assert!(abi.starts_with(r#"{"abi":["#));
+        abi.replacen(
+            r#"{"abi":["#,
+            &format!(r#"{{"abi":[{},"#, extra.join(",")),
+            1,
+        )
+    }
+
+    fn pool_project(ctor: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/PoolVault.sol"), "// the vault\n").unwrap();
+        let out = dir.path().join("out/PoolVault.sol");
+        fs::create_dir_all(&out).unwrap();
+        fs::write(out.join("PoolVault.json"), full_vault_abi(ctor)).unwrap();
+        dir
+    }
+
+    fn prepare_with(dir: &Path, answer: TestResult) -> (Result<Prepared>, usize) {
+        let forge = ProbeForge {
+            answer,
+            probes: std::cell::Cell::new(0),
+        };
+        let p = prepare(dir, Path::new("src/PoolVault.sol"), &forge, true, false);
+        (p, forge.probes.get())
+    }
+
+    #[test]
+    fn asks_the_vault_when_names_do_not_settle_the_asset() {
+        let dir = pool_project(POOL_CTOR);
+        let probe = dir.path().join("test/generated/PoolVault.asset.t.sol");
+        let found = TestResult {
+            ran: true,
+            passed: vec!["test_asset_is_0".into()],
+            ..Default::default()
+        };
+        let (p, probes) = prepare_with(dir.path(), found);
+        let p = p.unwrap();
+        assert_eq!(probes, 1);
+        assert!(
+            p.proof
+                .source
+                .contains(r#"target = new PoolVault(address(asset), "AUSWEG", "AUSWEG");"#)
+        );
+        assert_eq!(
+            p.proof.asset_argument.as_deref(),
+            Some("_liquidityPool (argument 0)")
+        );
+        assert!(!probe.exists());
+
+        // A vault that does not deploy that way keeps its refusal, with why.
+        let reverted = TestResult {
+            ran: true,
+            failed: vec![crate::forge::Failure {
+                name: "setUp".into(),
+                reason: "EvmError: Revert".into(),
+            }],
+            ..Default::default()
+        };
+        let (p, probes) = prepare_with(dir.path(), reverted);
+        let e = match p {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("a vault that reverts on deployment was taken"),
+        };
+        assert_eq!(probes, 1);
+        assert!(
+            e.contains("no constructor parameter takes the asset token, and deploying the vault did not settle it: the vault did not deploy"),
+            "{e}"
+        );
+        assert!(!probe.exists());
+
+        // Where the name settles it, as with OpenZeppelin's `IERC20 asset_`,
+        // no probe runs.
+        let dir = pool_project(OZ_CTOR);
+        let (p, probes) = prepare_with(dir.path(), TestResult::default());
+        let p = p.unwrap();
+        assert_eq!(probes, 0);
+        assert!(p.proof.asset_argument.is_none());
+        assert!(
+            p.proof
+                .source
+                .contains("target = new PoolVault(IERC20(address(asset)));")
+        );
     }
 }
