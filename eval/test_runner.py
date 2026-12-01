@@ -174,6 +174,129 @@ class TheSearchNeedsNoNewForgeStd(unittest.TestCase):
         self.assertIn("IAuswegEvalStates internal constant STATES = IAuswegEvalStates(VM_ADDRESS);", src)
 
 
+class TheImportsOnlyRepairKeepsTheTargetsGraph(Tmp):
+    """Pilot 1: Sentiment's build failed on src/oracle/RedstoneOracle.sol,
+    whose dependency is gone, though SuperPool never imports it. The allowed
+    repair builds only the target and its imports, and removes the project's
+    other Solidity files so every later build selects the same ones."""
+
+    def test_only_files_outside_the_graph_and_the_dependencies_go(self):
+        w = self.tmp
+        for rel in ("src/SuperPool.sol", "src/Pool.sol", "src/oracle/RedstoneOracle.sol",
+                    "test/SuperPool.t.sol", "script/Deploy.s.sol", "lib/forge-std/src/Test.sol",
+                    "node_modules/x/A.sol", "out/A.sol", "src/README.md"):
+            os.makedirs(os.path.dirname(os.path.join(w, rel)), exist_ok=True)
+            open(os.path.join(w, rel), "w").close()
+        removed = runner.prune_to(w, {"src/SuperPool.sol", "src/Pool.sol", "lib/forge-std/src/Test.sol"})
+        self.assertEqual(removed, ["script/Deploy.s.sol", "src/oracle/RedstoneOracle.sol", "test/SuperPool.t.sol"])
+        for rel in ("src/SuperPool.sol", "src/Pool.sol", "lib/forge-std/src/Test.sol", "node_modules/x/A.sol",
+                    "out/A.sol", "src/README.md"):
+            self.assertTrue(os.path.exists(os.path.join(w, rel)), rel)
+
+
+class TheRepairPrunesNothingItCannotJustify(Tmp):
+    """Two ways patch 17's first version pruned wrongly: with no build
+    metadata it kept nothing, removed the target and reported "builds"; and
+    with `libs = ["vendor"]` it removed vendor/forge-std/src/Test.sol."""
+
+    def project(self, *rels):
+        for rel in rels:
+            os.makedirs(os.path.dirname(self.p(rel)), exist_ok=True)
+            open(self.p(rel), "w").close()
+
+    def fake_run(self, config, build_info=None, out="out"):
+        test = self
+
+        class FakeRun:
+            forge = "forge"
+
+            def cmd(self, argv, cwd, deadline, logdir, tag, label=""):
+                os.makedirs(logdir, exist_ok=True)
+                if argv[1] == "config":
+                    with open(os.path.join(logdir, f"{tag}.stdout"), "w") as f:
+                        f.write(json.dumps(config))
+                elif argv[1] == "build" and len(argv) == 4 and build_info is not None:
+                    os.makedirs(test.p(out, "build-info"), exist_ok=True)
+                    with open(test.p(out, "build-info", "a.json"), "w") as f:
+                        json.dump(build_info, f)
+                return {"status": "exited", "returncode": 0}
+        return FakeRun()
+
+    def repair(self, run):
+        return runner.imports_only(run, self.tmp, "src/SuperPool.sol", time.monotonic() + 60, self.p("logs"))
+
+    def test_no_metadata_naming_the_target_prunes_nothing(self):
+        self.project("src/SuperPool.sol", "src/oracle/RedstoneOracle.sol")
+        cfg = {"out": "build", "cache_path": "cache", "libs": ["lib"]}
+        for info in (None, {"source_id_to_path": {}}, {"source_id_to_path": {"0": "src/Other.sol"}}):
+            built, rec = self.repair(self.fake_run(cfg, info, out="build"))
+            self.assertIs(built, False)
+            self.assertTrue(rec["result"].startswith("repair unavailable"), rec)
+            self.assertTrue(os.path.exists(self.p("src/SuperPool.sol")))
+            self.assertTrue(os.path.exists(self.p("src/oracle/RedstoneOracle.sol")))
+
+    def test_configured_libraries_are_never_pruned(self):
+        self.project("src/SuperPool.sol", "src/oracle/RedstoneOracle.sol", "vendor/forge-std/src/Test.sol",
+                     "deps/nested/lib/A.sol")
+        cfg = {"out": "build", "cache_path": "cache", "libs": ["vendor", "deps/nested/lib"]}
+        info = {"source_id_to_path": {"0": "src/SuperPool.sol", "1": "./vendor/forge-std/src/Std.sol"}}
+        with mock.patch.object(runner, "build", return_value=True):
+            built, rec = self.repair(self.fake_run(cfg, info, out="build"))
+        self.assertIs(built, True)
+        self.assertEqual(rec["removed"], ["src/oracle/RedstoneOracle.sol"])
+        self.assertTrue(os.path.exists(self.p("vendor/forge-std/src/Test.sol")))
+        self.assertTrue(os.path.exists(self.p("deps/nested/lib/A.sol")))
+        self.assertTrue(os.path.exists(self.p("src/SuperPool.sol")))
+
+    def test_a_library_outside_the_project_refuses(self):
+        self.project("src/SuperPool.sol")
+        built, rec = self.repair(self.fake_run({"out": "out", "cache_path": "cache", "libs": ["../shared"]}))
+        self.assertIs(built, False)
+        self.assertIn("outside the project", rec["result"])
+
+    def test_cleanup_never_removes_sources_or_libraries(self):
+        cases = ({"cache_path": "."}, {"out": "."}, {"out": "src"},
+                 {"cache_path": "vendor"}, {"cache_path": "src/oracle"}, {"libs": ["."]})
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                self.project("src/SuperPool.sol", "src/oracle/RedstoneOracle.sol", "vendor/Test.sol")
+                cfg = {"out": "out", "cache_path": "cache", "libs": ["vendor"]} | overrides
+                info = {"source_id_to_path": {"0": "src/SuperPool.sol"}}
+                with mock.patch.object(runner, "build", return_value=True):
+                    built, rec = self.repair(self.fake_run(cfg, info, out=cfg["out"]))
+                self.assertIs(built, False, rec)
+                self.assertTrue(rec["result"].startswith("repair unavailable"), rec)
+                for rel in ("src/SuperPool.sol", "src/oracle/RedstoneOracle.sol", "vendor/Test.sol"):
+                    self.assertTrue(os.path.exists(self.p(rel)), rel)
+
+    def test_config_deadlines_are_unfinished_and_do_not_start_another_build(self):
+        self.project("src/SuperPool.sol")
+        stopped = mock.Mock(forge="forge")
+        stopped.cmd.return_value = {"status": "stopped at the deadline", "returncode": None}
+        built, rec = self.repair(stopped)
+        self.assertIsNone(built, rec)
+        self.assertEqual(stopped.cmd.call_count, 1)
+        self.assertTrue(os.path.exists(self.p("src/SuperPool.sol")))
+
+        cfg = {"out": "out", "cache_path": "cache", "libs": ["lib"]}
+        slow = self.fake_run(cfg)
+        slow.cmd = mock.Mock(wraps=slow.cmd)
+        with mock.patch.object(runner.time, "monotonic", side_effect=[0, 59]):
+            built, rec = runner.imports_only(slow, self.tmp, "src/SuperPool.sol", 60, self.p("logs"))
+        self.assertIsNone(built, rec)
+        self.assertEqual(slow.cmd.call_count, 1)
+        self.assertTrue(os.path.exists(self.p("src/SuperPool.sol")))
+
+
+class ForgeDoesNotLintAfterBuilds(unittest.TestCase):
+    """Sentiment sets deny_warnings, and forge 1.9 then fails every build on
+    its post-build lint findings, which the contest's forge never ran."""
+
+    def test_every_command_runs_with_lint_on_build_off(self):
+        src = files.read_text(os.path.join(os.path.dirname(os.path.abspath(__file__)), "run.py"))
+        self.assertIn('self.base_env["FOUNDRY_LINT_LINT_ON_BUILD"] = "false"', src)
+
+
 class TheSearchReadsEachInvariant(Tmp):
     """forge 1.9 runs a contract's invariants as one test, named after the
     first. A search for two or three exit properties read only that name, so

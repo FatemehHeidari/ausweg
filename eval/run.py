@@ -165,6 +165,10 @@ class Run:
         self.base_env = {k: os.environ[k] for k in KEEP_ENV if k in os.environ}
         self.base_env["PATH"] = os.pathsep.join([self.bin, "/usr/bin", "/bin"])
         self.base_env["FOUNDRY_DYNAMIC_TEST_LINKING"] = "false"
+        # forge 1.9 lints after every build, and a project with deny_warnings
+        # then fails on lint findings (Sentiment: 151). Contest code predates
+        # that step; it changes nothing that is compiled.
+        self.base_env["FOUNDRY_LINT_LINT_ON_BUILD"] = "false"
 
     def env(self, extra=None, exec_log=None):
         e = dict(self.base_env)
@@ -681,6 +685,115 @@ def build(run, work, deadline, logdir, tag):
     return r["returncode"] == 0
 
 
+# Directories whose Solidity files the imports-only repair always leaves
+# alone, besides the project's configured libraries, output and cache.
+NOT_PROJECT_SOURCES = {"lib", "node_modules", "out", "cache"}
+
+
+def prune_to(work, keep, protected=()):
+    """Remove every Solidity file of the project's own that is not in `keep`
+    (paths relative to `work`). Files under NOT_PROJECT_SOURCES or under a
+    `protected` directory (relative to `work`: the configured libraries,
+    output and cache) stay. Returns the removed paths, sorted."""
+    roots = {os.path.normpath(d) for d in protected} | NOT_PROJECT_SOURCES
+    removed = []
+    for root, dirs, names in os.walk(work):
+        rel_root = os.path.relpath(root, work)
+        dirs[:] = [d for d in dirs if not d.startswith(".")
+                   and os.path.normpath(os.path.join(rel_root, d)) not in roots]
+        for n in names:
+            rel = os.path.normpath(os.path.join(rel_root, n))
+            if n.endswith(".sol") and rel not in keep:
+                os.remove(os.path.join(root, n))
+                removed.append(rel)
+    return sorted(removed)
+
+
+def compiled_sources(work, out_dir):
+    """The source paths in the build's metadata, normalised, or None when it
+    has none to read."""
+    info = os.path.join(work, out_dir, "build-info")
+    keep = set()
+    for f in sorted(os.listdir(info)) if os.path.isdir(info) else []:
+        if f.endswith(".json"):
+            try:
+                paths = files.read_json(os.path.join(info, f)).get("source_id_to_path", {}).values()
+            except (OSError, ValueError):
+                return None
+            keep.update(os.path.normpath(p) for p in paths)
+    return keep or None
+
+
+def imports_only(run, work, contract, deadline, logdir):
+    """The setup repair that keeps the pinned configuration: build only the
+    target and the files it imports, then remove the project's other
+    Solidity files, so every later build (ausweg's, Halmos's, the replay's,
+    each mutant's) selects the same files. Dependency versions and compiler
+    settings are untouched, and a missing file inside the target's import
+    graph still fails the build. Nothing is removed unless the build's
+    metadata names the target, and the configured libraries, output and
+    cache are never touched. Returns (built, record) as build() does."""
+    rec = {"repair": "build only the target and its imports",
+           "command": ["forge", "build", "--ast", contract]}
+    if deadline - time.monotonic() < MIN_START:
+        return None, rec
+    c = run.cmd([run.forge, "config", "--json"], work, deadline, logdir, "build-config",
+                label="forge config (for the imports-only repair)")
+    if c["status"] != "exited":
+        rec["result"] = "no time left while reading forge config"
+        return None, rec
+    try:
+        cfg = json.loads(files.read_text(os.path.join(logdir, "build-config.stdout")))
+        out_dir, cache_dir, libs = cfg["out"], cfg["cache_path"], list(cfg["libs"])
+    except (OSError, ValueError, KeyError, TypeError):
+        cfg = None
+    if c["returncode"] != 0 or cfg is None:
+        rec["result"] = "repair unavailable: forge config did not give the output and library directories"
+        return False, rec
+    rel = lambda d: os.path.normpath(os.path.relpath(os.path.join(work, d), work))
+    protected = [rel(d) for d in [out_dir, cache_dir, *libs]]
+    if any(p.startswith("..") for p in protected):
+        rec["result"] = "repair unavailable: a library, output or cache directory lies outside the project"
+        return False, rec
+    rec["protected"] = sorted(protected)
+    if "." in protected:
+        rec["result"] = "repair unavailable: a library, output or cache directory is the project root"
+        return False, rec
+    # Clearing stale outputs must not remove sources before the import graph
+    # has been checked, or erase a library needed by later proof/replay builds.
+    libraries = [os.path.join(work, d) for d in libs]
+    for d in (out_dir, cache_dir):
+        directory = os.path.join(work, d)
+        if any(mutate.inside(directory, library) for library in libraries) or any(
+                name.endswith(".sol") for _, _, names in os.walk(directory) for name in names):
+            rec["result"] = "repair unavailable: an output or cache directory contains sources or a library"
+            return False, rec
+    if deadline - time.monotonic() < MIN_START:
+        rec["result"] = "no time left before the target-only build"
+        return None, rec
+    for d in (out_dir, cache_dir):
+        shutil.rmtree(os.path.join(work, d), ignore_errors=True)
+    if deadline - time.monotonic() < MIN_START:
+        rec["result"] = "no time left before the target-only build"
+        return None, rec
+    r = run.cmd([run.forge, "build", "--ast", contract], work, deadline, logdir, "build-imports",
+                label="forge build (target and its imports)")
+    if r["status"] != "exited":
+        return None, rec
+    if r["returncode"] != 0:
+        rec["result"] = "the target's own imports do not build"
+        return False, rec
+    keep = compiled_sources(work, out_dir)
+    if not keep or os.path.normpath(contract) not in keep:
+        rec["result"] = "repair unavailable: the build's metadata does not name the target"
+        return False, rec
+    rec["sources"] = sorted(keep)
+    rec["removed"] = prune_to(work, keep, protected)
+    built = build(run, work, deadline, logdir, "build-repaired")
+    rec["result"] = {True: "builds", False: "does not build", None: "no time left"}[built]
+    return built, rec
+
+
 def run_target(run, t, original_hash):
     """One target, from the original project, whose hash the caller took."""
     tid = t["id"]
@@ -697,6 +810,8 @@ def run_target(run, t, original_hash):
     shutil.rmtree(work, ignore_errors=True)
     mutate.copy_project(t["project"], work)
     built = build(run, work, window.end, logs, "build")
+    if built is False:
+        built, res["setup_repair"] = imports_only(run, work, t["contract"], window.end, logs)
     if not built:
         res["class"] = "other inconclusive" if built is False else "unfinished"
         res["why"] = "the project does not build" if built is False else "the target's budget was spent"
