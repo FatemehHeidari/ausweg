@@ -55,7 +55,10 @@ cd lean
 scripts/check.sh
 ```
 
-This builds every proof, then fails if any theorem depends on an axiom other
-than Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`), or if
-`sorry` or `admit` appears anywhere. CI runs the same script
-(`.github/workflows/lean.yml`).
+This builds every proof with warnings as errors, then audits every
+declaration in every `Ausweg.*` module (`scripts/Axioms.lean`, no hand-kept
+list, so new theorems are covered). The audit fails on any axiom other than
+Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`): a `sorry`
+shows up as `sorryAx`, a new `axiom` as itself, and `native_decide` as
+`Lean.ofReduceBool`. The script also rejects the text `sorry` or `admit`. CI
+runs the same script (`.github/workflows/lean.yml`).
