@@ -1,0 +1,5 @@
+name = "ausweg-proofs"
+defaultTargets = ["Ausweg"]
+
+[[lean_lib]]
+name = "Ausweg"
