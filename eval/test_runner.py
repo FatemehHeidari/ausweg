@@ -957,6 +957,65 @@ class TheRunnerReadsWhatToolsWrote(Tmp):
         self.assertEqual(mutate._asts(self.p("work")), {"src/V.sol": ast})
 
 
+class TheRunnerFindsTheTargetsArtifact(Tmp):
+    """Patch 20: the first launch read every ABI from out/, so a project with
+    another output directory (Noya's artifactsFoundry) or a contract named
+    unlike its file (Staker.sol holding LV2SPStakerStrategy) raised
+    FileNotFoundError and ended the whole shard."""
+
+    def setUp(self):
+        super().setUp()
+        write(self.p("proj", "src", "V.sol"), "contract V {}\n")
+        self.proved = []
+
+    def fake_run(self, config):
+        test = self
+
+        class FakeRun:
+            forge = "forge"
+            out = test.p("run")
+            cfg = {"limits": {"target_seconds": 600, "replay_seconds": 60}}
+
+            def cmd(self, argv, cwd, deadline, logdir, tag, label=""):
+                os.makedirs(logdir, exist_ok=True)
+                if config is None:
+                    return {"status": "exited", "returncode": 1}
+                with open(os.path.join(logdir, f"{tag}.stdout"), "w") as f:
+                    f.write(json.dumps(config))
+                return {"status": "exited", "returncode": 0}
+        return FakeRun()
+
+    def target(self, run, artifact=None):
+        def built(run_, work, deadline, logdir, tag):
+            if artifact:
+                write(os.path.join(work, artifact), json.dumps({"abi": []}))
+            return True
+
+        def prove(*a, **k):
+            self.proved.append(True)
+            raise RuntimeError("the proof ran")
+        t = {"id": "v", "contract": "src/V.sol", "project": self.p("proj")}
+        with mock.patch.object(runner, "build", built), mock.patch.object(runner, "prove", prove):
+            return runner.run_target(run, t, mutate.tree_hash(self.p("proj")))
+
+    def test_the_output_directory_comes_from_forge_config(self):
+        run = self.fake_run({"out": "artifactsFoundry"})
+        self.assertEqual(runner.forge_out(run, self.tmp, time.monotonic() + 60, self.p("logs")), "artifactsFoundry")
+        self.assertEqual(runner.forge_out(self.fake_run(None), self.tmp, time.monotonic() + 60, self.p("logs")), "out")
+
+    def test_a_configured_output_directory_reaches_the_proof(self):
+        with self.assertRaisesRegex(RuntimeError, "the proof ran"):
+            self.target(self.fake_run({"out": "artifactsFoundry"}), "artifactsFoundry/V.sol/V.json")
+        self.assertEqual(self.proved, [True])
+
+    def test_a_missing_artifact_is_a_result_not_a_crash(self):
+        r = self.target(self.fake_run({"out": "out"}), "out/V.sol/OtherName.json")
+        self.assertEqual(r["class"], "other inconclusive")
+        self.assertIn("no out/V.sol/V.json", r["why"])
+        self.assertEqual(self.proved, [])
+        self.assertIn("archive", r)
+
+
 class ResumeAndShard(Tmp):
     def setUp(self):
         super().setUp()
@@ -976,6 +1035,8 @@ class ResumeAndShard(Tmp):
         if t["id"] == getattr(self, "crash_on", None):
             os.makedirs(os.path.join(run.out, t["id"]), exist_ok=True)
             raise KeyboardInterrupt
+        if t["id"] == getattr(self, "raise_on", None):
+            raise FileNotFoundError("out/V.sol/V.json")
         if t["id"] == getattr(self, "disagree_on", None):
             d = {"check": "check_x", "solver": "bitwuzla", "by_ausweg_smt": "proved", "by_solver": "counterexample"}
             solver = {"checks": {"check_x": "counterexample"}, "counts": {"counterexample": 1}, "run": {"seconds": 1}}
@@ -1006,6 +1067,16 @@ class ResumeAndShard(Tmp):
         self.assertEqual(self.ran, ["t2", "t3", "t4"])
         summary = files.read_json(self.p("out", "summary.json"))
         self.assertEqual(sorted(summary["targets"]), ["t0", "t1", "t2", "t3", "t4"])
+
+    def test_a_runner_error_is_the_targets_result_and_the_shard_goes_on(self):
+        self.raise_on = "t2"
+        self.main()
+        self.assertEqual(self.ran, ["t0", "t1", "t2", "t3", "t4"])
+        r = files.read_json(self.p("out", "t2", "result.json"))
+        self.assertEqual(r["class"], "runner error")
+        self.assertIn("FileNotFoundError", r["error"])
+        summary = files.read_json(self.p("out", "summary.json"))
+        self.assertEqual(summary["targets"]["t2"]["class"], "runner error")
 
     def test_a_directory_with_a_run_needs_resume(self):
         self.main()

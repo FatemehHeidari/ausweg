@@ -50,6 +50,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import files  # noqa: E402
@@ -679,6 +680,21 @@ def solver_baselines(run, work, clean, classes, limits, logs, hooks):
 
 # ------------------------------------------------------------------- targets
 
+def forge_out(run, work, deadline, logdir):
+    """The project's configured output directory, as forge config gives it
+    (relative to `work` unless absolute), or "out" when it cannot be read."""
+    c = run.cmd([run.forge, "config", "--json"], work, deadline, logdir, "out-config",
+                label="forge config (for the output directory)")
+    if c["status"] == "exited" and c["returncode"] == 0:
+        try:
+            out = json.loads(files.read_text(os.path.join(logdir, "out-config.stdout")))["out"]
+            if isinstance(out, str) and out:
+                return out
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return "out"
+
+
 def build(run, work, deadline, logdir, tag):
     """True if the project builds, False if it does not, None if there was
     no time left to start."""
@@ -823,7 +839,15 @@ def run_target(run, t, original_hash):
         res["baselines"] = {"not_run": f"no proof to run again: {res['why']}"}
         return finish(res, t, original_hash, started, window, tdir)
     name = os.path.splitext(os.path.basename(t["contract"]))[0]
-    abi = files.read_json(os.path.join(work, "out", os.path.basename(t["contract"]), f"{name}.json"))["abi"]
+    out_dir = forge_out(run, work, window.end, logs)
+    artifact = os.path.join(out_dir, os.path.basename(t["contract"]), f"{name}.json")
+    res["artifact"] = artifact
+    if not os.path.isfile(os.path.join(work, artifact)):
+        res["class"] = "other inconclusive"
+        res["why"] = f"the build has no contract {name} from {t['contract']} (no {artifact})"
+        res["baselines"] = {"not_run": f"no proof to run again: {res['why']}"}
+        return finish(res, t, original_hash, started, window, tdir)
+    abi = files.read_json(os.path.join(work, artifact))["abi"]
     if not window.can_start():
         res.update({"class": "unfinished", "why": "the target's budget was spent before the proof",
                     "baselines": {"not_run": "no proof to run again: the target's budget was spent before it"}})
@@ -854,7 +878,8 @@ def run_target(run, t, original_hash):
     res["baselines"] = ({"not_run": "ausweg does not support the target"} if res["refusal"] else
                         solver_baselines(run, work, clean, classes, limits, logs, hooks))
     if t.get("mutate"):
-        res["mutation"] = run_mutants(run, t, work, name, abi, classes, replay_budget, logs, hooks, limits)
+        res["mutation"] = run_mutants(run, t, work, name, abi, classes, replay_budget, logs, hooks, limits,
+                                      out_dir=out_dir)
     res["replay_seconds_left"] = round(replay_budget.left(), 3)
     return finish(res, t, original_hash, started, window, tdir)
 
@@ -917,7 +942,7 @@ def share(window, left):
     return Window(max(window.left(), 0.0) / left)
 
 
-def run_mutants(run, t, work, name, abi, classes, replay_budget, logs, hooks, limits):
+def run_mutants(run, t, work, name, abi, classes, replay_budget, logs, hooks, limits, out_dir="out"):
     window = Window(limits["mutation_seconds"])
     proved = [c for c, v in classes.items() if v == "proved"]
     out = {"selection": None, "mutants": []}
@@ -1006,7 +1031,7 @@ def run_mutants(run, t, work, name, abi, classes, replay_budget, logs, hooks, li
             kills += entry["class"] == "killed, confirmed"
         else:
             entry["class"] = cls
-        shutil.rmtree(os.path.join(mdir, "out"), ignore_errors=True)
+        shutil.rmtree(os.path.join(mdir, out_dir), ignore_errors=True)
     cl = [x.get("class") for x in out["mutants"]]
     compiling = [c for c in cl if c != "does not compile"]
     out["counts"] = {c: cl.count(c) for c in sorted(set(cl))}
@@ -1128,7 +1153,14 @@ def main(argv=None):
             shutil.rmtree(tdir)
         print(f"== {t['id']}", flush=True)
         project_hash = mutate.tree_hash(t["project"])
-        r = run_target(run, t, project_hash)
+        try:
+            r = run_target(run, t, project_hash)
+        except Exception:
+            # One target's failure in the runner itself is that target's
+            # result; the shard goes on with the others.
+            r = {"id": t["id"], "contract": t["contract"], "label": t.get("label"), "class": "runner error",
+                 "why": "the runner raised an exception (see error)", "error": traceback.format_exc(),
+                 "baselines": {"not_run": "no proof to run again: the runner raised an exception"}}
         r["project_sha256"] = project_hash
         os.makedirs(tdir, exist_ok=True)
         files.write_json(done, r)
