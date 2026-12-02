@@ -1,0 +1,400 @@
+# The evaluation (Step 27): the Step 19 manifest's 61 targets, its Vault rows
+# in its order without Tare, whose contest is still pending, less the five
+# development cases of pilot 1 (manifest rows 18, 39, 46, 49 and 59): 56
+# targets. Each project is fetched by eval/pilot/prepare.py into
+# /tmp/eval/projects as its contest repo pins it; the commit is the one the
+# manifest's path links to. `project` in `source` is the folder that holds
+# the contract's nearest foundry.toml (BakerFi has none: its root). A target
+# that does not build or that ausweg refuses stays in the results.
+
+[[target]]
+id = "2023-12-notional-update-5-wfcasherc4626"
+project = "/tmp/eval/projects/2023-12-notional-update-5/wrapped-fcash"
+contract = "contracts/wfCashERC4626.sol"
+label = "2023-12-notional-update-5: wfCashERC4626 (manifest row 2)"
+source = { repo = "sherlock-audit/2023-12-notional-update-5", commit = "c8fd68c9869216f9018f31d5e65c31ba1ec4885a", project = "wrapped-fcash" }
+
+[[target]]
+id = "2023-12-arcadia-lendingpool"
+project = "/tmp/eval/projects/2023-12-arcadia/lending-v2"
+contract = "src/LendingPool.sol"
+label = "2023-12-arcadia: LendingPool (manifest row 4)"
+source = { repo = "sherlock-audit/2023-12-arcadia", commit = "ad14f2e34ba7f0b4f5a5d605dff491438451eaf5", project = "lending-v2" }
+
+[[target]]
+id = "2023-12-arcadia-tranche"
+project = "/tmp/eval/projects/2023-12-arcadia/lending-v2"
+contract = "src/Tranche.sol"
+label = "2023-12-arcadia: Tranche (manifest row 5)"
+source = { repo = "sherlock-audit/2023-12-arcadia", commit = "ad14f2e34ba7f0b4f5a5d605dff491438451eaf5", project = "lending-v2" }
+
+[[target]]
+id = "2024-01-napier-sfrxethadapter"
+project = "/tmp/eval/projects/2024-01-napier/napier-v1"
+contract = "src/adapters/frax/SFrxETHAdapter.sol"
+label = "2024-01-napier: SFrxETHAdapter (manifest row 7)"
+source = { repo = "sherlock-audit/2024-01-napier", commit = "3ba0b38b63a2658bcb1596a1f0fee13c46176301", project = "napier-v1" }
+
+[[target]]
+id = "2024-01-napier-stetheradapter"
+project = "/tmp/eval/projects/2024-01-napier/napier-v1"
+contract = "src/adapters/lido/StEtherAdapter.sol"
+label = "2024-01-napier: StEtherAdapter (manifest row 8)"
+source = { repo = "sherlock-audit/2024-01-napier", commit = "3ba0b38b63a2658bcb1596a1f0fee13c46176301", project = "napier-v1" }
+
+[[target]]
+id = "2024-03-pooltogether-prizevault"
+project = "/tmp/eval/projects/2024-03-pooltogether/pt-v5-vault"
+contract = "src/PrizeVault.sol"
+label = "2024-03-pooltogether: PrizeVault (manifest row 10)"
+source = { repo = "code-423n4/2024-03-pooltogether", commit = "480d58b9e8611c13587f28811864aea138a0021a", project = "pt-v5-vault" }
+
+[[target]]
+id = "2024-03-revert-lend-v3vault"
+project = "/tmp/eval/projects/2024-03-revert-lend"
+contract = "src/V3Vault.sol"
+label = "2024-03-revert-lend: V3Vault (manifest row 11)"
+source = { repo = "code-423n4/2024-03-revert-lend", commit = "435b054f9ad2404173f36f0f74a5096c894b12b7", project = "." }
+
+[[target]]
+id = "2024-03-amphor-asyncsynthvault"
+project = "/tmp/eval/projects/2024-03-amphor/asynchronous-vault"
+contract = "src/AsyncSynthVault.sol"
+label = "2024-03-amphor: AsyncSynthVault (manifest row 12)"
+source = { repo = "sherlock-audit/2024-03-amphor", commit = "057c3a334da02433d66abd4a089faecce67b02ed", project = "asynchronous-vault" }
+
+[[target]]
+id = "2024-04-gondi-pool"
+project = "/tmp/eval/projects/2024-04-gondi"
+contract = "src/lib/pools/Pool.sol"
+label = "2024-04-gondi: Pool (manifest row 14)"
+source = { repo = "code-423n4/2024-04-gondi", commit = "b9863d73c08fcdd2337dc80a8b5e0917e18b036c", project = "." }
+
+[[target]]
+id = "2024-04-panoptic-collateraltracker"
+project = "/tmp/eval/projects/2024-04-panoptic"
+contract = "contracts/CollateralTracker.sol"
+label = "2024-04-panoptic: CollateralTracker (manifest row 15)"
+source = { repo = "code-423n4/2024-04-panoptic", commit = "833312ebd600665b577fbd9c03ffa0daf250ed24", project = "." }
+
+[[target]]
+id = "2024-04-interest-rate-model-market"
+project = "/tmp/eval/projects/2024-04-interest-rate-model/protocol"
+contract = "contracts/Market.sol"
+label = "2024-04-interest-rate-model: Market (manifest row 16)"
+source = { repo = "sherlock-audit/2024-04-interest-rate-model", commit = "9069e2b482784658624c8d3516c7927f54e3a3a7", project = "protocol" }
+
+[[target]]
+id = "2024-04-noya-accountingmanager"
+project = "/tmp/eval/projects/2024-04-noya"
+contract = "contracts/accountingManager/AccountingManager.sol"
+label = "2024-04-noya: AccountingManager (manifest row 17)"
+source = { repo = "code-423n4/2024-04-noya", commit = "9c79b332eff82011dcfa1e8fd51bad805159d758", project = "." }
+
+[[target]]
+id = "2024-05-napier-update-pufethadapter"
+project = "/tmp/eval/projects/2024-05-napier-update/napier-uups-adapters"
+contract = "src/adapters/puffer/PufETHAdapter.sol"
+label = "2024-05-napier-update: PufETHAdapter (manifest row 19)"
+source = { repo = "sherlock-audit/2024-05-napier-update", commit = "37ec1d72a22e8a37b2168a6c35ed06abfe343326", project = "napier-uups-adapters" }
+
+[[target]]
+id = "2024-05-napier-update-renzoadapter"
+project = "/tmp/eval/projects/2024-05-napier-update/napier-uups-adapters"
+contract = "src/adapters/renzo/RenzoAdapter.sol"
+label = "2024-05-napier-update: RenzoAdapter (manifest row 20)"
+source = { repo = "sherlock-audit/2024-05-napier-update", commit = "37ec1d72a22e8a37b2168a6c35ed06abfe343326", project = "napier-uups-adapters" }
+
+[[target]]
+id = "2024-05-napier-update-rswethadapter"
+project = "/tmp/eval/projects/2024-05-napier-update/napier-uups-adapters"
+contract = "src/adapters/swell/RswETHAdapter.sol"
+label = "2024-05-napier-update: RswETHAdapter (manifest row 21)"
+source = { repo = "sherlock-audit/2024-05-napier-update", commit = "37ec1d72a22e8a37b2168a6c35ed06abfe343326", project = "napier-uups-adapters" }
+
+[[target]]
+id = "2024-05-napier-update-uniethadapter"
+project = "/tmp/eval/projects/2024-05-napier-update/napier-v1"
+contract = "src/adapters/bedrock/UniETHAdapter.sol"
+label = "2024-05-napier-update: UniETHAdapter (manifest row 22)"
+source = { repo = "sherlock-audit/2024-05-napier-update", commit = "199af94ce283f0c79acc073dbf13aee3eef163e3", project = "napier-v1" }
+
+[[target]]
+id = "2024-05-napier-update-eetheradapter"
+project = "/tmp/eval/projects/2024-05-napier-update/napier-v1"
+contract = "src/adapters/etherfi/EETHAdapter.sol"
+label = "2024-05-napier-update: EEtherAdapter (in EETHAdapter.sol) (manifest row 23)"
+source = { repo = "sherlock-audit/2024-05-napier-update", commit = "199af94ce283f0c79acc073dbf13aee3eef163e3", project = "napier-v1" }
+
+[[target]]
+id = "2024-05-pooltogether-prizevault"
+project = "/tmp/eval/projects/2024-05-pooltogether/pt-v5-vault"
+contract = "src/PrizeVault.sol"
+label = "2024-05-pooltogether: PrizeVault (manifest row 28)"
+source = { repo = "sherlock-audit/2024-05-pooltogether", commit = "236028b01a6265471ec8adf12ea3a27c1d1edca6", project = "pt-v5-vault" }
+
+[[target]]
+id = "2024-06-panoptic-collateraltracker"
+project = "/tmp/eval/projects/2024-06-panoptic"
+contract = "contracts/CollateralTracker.sol"
+label = "2024-06-panoptic: CollateralTracker (manifest row 29)"
+source = { repo = "code-423n4/2024-06-panoptic", commit = "153f0d82440b7e63075d55b0659706531431145f", project = "." }
+
+[[target]]
+id = "2024-07-dittoeth-ydusd"
+project = "/tmp/eval/projects/2024-07-dittoeth"
+contract = "contracts/tokens/yDUSD.sol"
+label = "2024-07-dittoeth: yDUSD (manifest row 30)"
+source = { repo = "code-423n4/2024-07-dittoeth", commit = "ca3c5bf8e13d0df6a2c1f8a9c66ad95bbad35bce", project = "." }
+
+[[target]]
+id = "2024-07-exactly-stacking-contracts-market"
+project = "/tmp/eval/projects/2024-07-exactly-stacking-contracts/protocol"
+contract = "contracts/Market.sol"
+label = "2024-07-exactly-stacking-contracts: Market (manifest row 31)"
+source = { repo = "sherlock-audit/2024-07-exactly-stacking-contracts", commit = "2b1c81f6a8656cd067af9d558300f820bfbab625", project = "protocol" }
+
+[[target]]
+id = "2024-07-exactly-stacking-contracts-stakedexa"
+project = "/tmp/eval/projects/2024-07-exactly-stacking-contracts/protocol"
+contract = "contracts/StakedEXA.sol"
+label = "2024-07-exactly-stacking-contracts: StakedEXA (manifest row 32)"
+source = { repo = "sherlock-audit/2024-07-exactly-stacking-contracts", commit = "2b1c81f6a8656cd067af9d558300f820bfbab625", project = "protocol" }
+
+[[target]]
+id = "2024-07-karak-nativevault"
+project = "/tmp/eval/projects/2024-07-karak"
+contract = "src/NativeVault.sol"
+label = "2024-07-karak: NativeVault (manifest row 33)"
+source = { repo = "code-423n4/2024-07-karak", commit = "f5e52fdcb4c20c4318d532a9f08f7876e9afb321", project = "." }
+
+[[target]]
+id = "2024-07-karak-vault"
+project = "/tmp/eval/projects/2024-07-karak"
+contract = "src/Vault.sol"
+label = "2024-07-karak: Vault (manifest row 34)"
+source = { repo = "code-423n4/2024-07-karak", commit = "f5e52fdcb4c20c4318d532a9f08f7876e9afb321", project = "." }
+
+[[target]]
+id = "2024-06-makerdao-endgame-snst"
+project = "/tmp/eval/projects/2024-06-makerdao-endgame/sdai"
+contract = "src/SNst.sol"
+label = "2024-06-makerdao-endgame: SNst (manifest row 35)"
+source = { repo = "sherlock-audit/2024-06-makerdao-endgame", commit = "c61a4acca22f080c324743fbbde5db80a1630a95", project = "sdai" }
+
+[[target]]
+id = "2024-07-loopfi-poolv3"
+project = "/tmp/eval/projects/2024-07-loopfi"
+contract = "src/PoolV3.sol"
+label = "2024-07-loopfi: PoolV3 (manifest row 36)"
+source = { repo = "code-423n4/2024-07-loopfi", commit = "57871f64bdea450c1f04c9a53dc1a78223719164", project = "." }
+
+[[target]]
+id = "2024-07-loopfi-stakinglpeth"
+project = "/tmp/eval/projects/2024-07-loopfi"
+contract = "src/StakingLPEth.sol"
+label = "2024-07-loopfi: StakingLPEth (manifest row 37)"
+source = { repo = "code-423n4/2024-07-loopfi", commit = "57871f64bdea450c1f04c9a53dc1a78223719164", project = "." }
+
+[[target]]
+id = "2024-07-loopfi-auravault"
+project = "/tmp/eval/projects/2024-07-loopfi"
+contract = "src/vendor/AuraVault.sol"
+label = "2024-07-loopfi: AuraVault (manifest row 38)"
+source = { repo = "code-423n4/2024-07-loopfi", commit = "57871f64bdea450c1f04c9a53dc1a78223719164", project = "." }
+
+[[target]]
+id = "2024-06-new-scope-curatedvault"
+project = "/tmp/eval/projects/2024-06-new-scope/zerolend-one"
+contract = "contracts/core/vaults/CuratedVault.sol"
+label = "2024-06-new-scope: CuratedVault (manifest row 40)"
+source = { repo = "sherlock-audit/2024-06-new-scope", commit = "ca343480aeae0fc490f4a8b6ea46d6389077a013", project = "zerolend-one" }
+
+[[target]]
+id = "2024-09-panoptic-collateraltracker"
+project = "/tmp/eval/projects/2024-09-panoptic"
+contract = "contracts/CollateralTracker.sol"
+label = "2024-09-panoptic: CollateralTracker (manifest row 44)"
+source = { repo = "code-423n4/2024-09-panoptic", commit = "881a306eeb3764a2553eeb74c69bf85f4b6ce438", project = "." }
+
+[[target]]
+id = "2024-10-loopfi-poolv3"
+project = "/tmp/eval/projects/2024-10-loopfi"
+contract = "src/PoolV3.sol"
+label = "2024-10-loopfi: PoolV3 (manifest row 45)"
+source = { repo = "code-423n4/2024-10-loopfi", commit = "d219f0132005b00a68f505edc22b34f9a8b49766", project = "." }
+
+[[target]]
+id = "2024-11-concrete-aavev3strategy"
+project = "/tmp/eval/projects/2024-11-concrete"
+contract = "src/strategies/Aave/AaveV3Strategy.sol"
+label = "2024-11-concrete: AaveV3Strategy (manifest row 47)"
+source = { repo = "code-423n4/2024-11-concrete", commit = "d2950ec68fdc391c10989d98748e79d1a0017f69", project = "." }
+
+[[target]]
+id = "2024-11-concrete-morphovaultstrategy"
+project = "/tmp/eval/projects/2024-11-concrete"
+contract = "src/strategies/Morpho/MorphoVaultStrategy.sol"
+label = "2024-11-concrete: MorphoVaultStrategy (manifest row 48)"
+source = { repo = "code-423n4/2024-11-concrete", commit = "d2950ec68fdc391c10989d98748e79d1a0017f69", project = "." }
+
+[[target]]
+id = "2024-11-concrete-radiantv2strategy"
+project = "/tmp/eval/projects/2024-11-concrete"
+contract = "src/strategies/Radiant/RadiantV2Strategy.sol"
+label = "2024-11-concrete: RadiantV2Strategy (manifest row 50)"
+source = { repo = "code-423n4/2024-11-concrete", commit = "d2950ec68fdc391c10989d98748e79d1a0017f69", project = "." }
+
+[[target]]
+id = "2024-11-concrete-silov1strategy"
+project = "/tmp/eval/projects/2024-11-concrete"
+contract = "src/strategies/Silo/SiloV1Strategy.sol"
+label = "2024-11-concrete: SiloV1Strategy (manifest row 51)"
+source = { repo = "code-423n4/2024-11-concrete", commit = "d2950ec68fdc391c10989d98748e79d1a0017f69", project = "." }
+
+[[target]]
+id = "2024-11-concrete-compoundv3strategy"
+project = "/tmp/eval/projects/2024-11-concrete"
+contract = "src/strategies/compoundV3/CompoundV3Strategy.sol"
+label = "2024-11-concrete: CompoundV3Strategy (manifest row 52)"
+source = { repo = "code-423n4/2024-11-concrete", commit = "d2950ec68fdc391c10989d98748e79d1a0017f69", project = "." }
+
+[[target]]
+id = "2024-11-concrete-concretemultistrategyvault"
+project = "/tmp/eval/projects/2024-11-concrete"
+contract = "src/vault/ConcreteMultiStrategyVault.sol"
+label = "2024-11-concrete: ConcreteMultiStrategyVault (manifest row 53)"
+source = { repo = "code-423n4/2024-11-concrete", commit = "d2950ec68fdc391c10989d98748e79d1a0017f69", project = "." }
+
+[[target]]
+id = "2024-12-bakerfi-multistrategyvault"
+project = "/tmp/eval/projects/2024-12-bakerfi"
+contract = "contracts/core/MultiStrategyVault.sol"
+label = "2024-12-bakerfi: MultiStrategyVault (manifest row 55)"
+source = { repo = "code-423n4/2024-12-bakerfi", commit = "0daf8a0547b6245faed5b6cd3f5daf44d2ea7c9a", project = "." }
+
+[[target]]
+id = "2024-12-bakerfi-vault"
+project = "/tmp/eval/projects/2024-12-bakerfi"
+contract = "contracts/core/Vault.sol"
+label = "2024-12-bakerfi: Vault (manifest row 56)"
+source = { repo = "code-423n4/2024-12-bakerfi", commit = "0daf8a0547b6245faed5b6cd3f5daf44d2ea7c9a", project = "." }
+
+[[target]]
+id = "2025-01-liquid-ron-liquidron"
+project = "/tmp/eval/projects/2025-01-liquid-ron"
+contract = "src/LiquidRon.sol"
+label = "2025-01-liquid-ron: LiquidRon (manifest row 58)"
+source = { repo = "code-423n4/2025-01-liquid-ron", commit = "e4b0b7c256bb2fe73b4a9c945415c3dcc935b61d", project = "." }
+
+[[target]]
+id = "2025-01-peapods-finance-lendingassetvault"
+project = "/tmp/eval/projects/2025-01-peapods-finance/contracts"
+contract = "contracts/LendingAssetVault.sol"
+label = "2025-01-peapods-finance: LendingAssetVault (manifest row 60)"
+source = { repo = "sherlock-audit/2025-01-peapods-finance", commit = "d49944b55cdae7bfdf0c734614a608c892a03604", project = "contracts" }
+
+[[target]]
+id = "2025-03-silo-finance-idlevault"
+project = "/tmp/eval/projects/2025-03-silo-finance"
+contract = "silo-vaults/contracts/IdleVault.sol"
+label = "2025-03-silo-finance: IdleVault (manifest row 61)"
+source = { repo = "code-423n4/2025-03-silo-finance", commit = "0409be5b85d7aabfbbe10de1de1890d4b862d2d5", project = "." }
+
+[[target]]
+id = "2025-03-silo-finance-silovault"
+project = "/tmp/eval/projects/2025-03-silo-finance"
+contract = "silo-vaults/contracts/SiloVault.sol"
+label = "2025-03-silo-finance: SiloVault (manifest row 62)"
+source = { repo = "code-423n4/2025-03-silo-finance", commit = "0409be5b85d7aabfbbe10de1de1890d4b862d2d5", project = "." }
+
+[[target]]
+id = "2025-04-pareto-contest-paretodollarstaking"
+project = "/tmp/eval/projects/2025-04-pareto-contest/USP"
+contract = "src/ParetoDollarStaking.sol"
+label = "2025-04-pareto-contest: ParetoDollarStaking (manifest row 63)"
+source = { repo = "sherlock-audit/2025-04-pareto-contest", commit = "c2f81243c7b5c99fd1110bf9d95a29135b01dcc8", project = "USP" }
+
+[[target]]
+id = "2025-05-yearn-ybold-lv2spstakerstrategy"
+project = "/tmp/eval/projects/2025-05-yearn-ybold/yv3-liquityv2-sp-strategy"
+contract = "src/Staker.sol"
+label = "2025-05-yearn-ybold: LV2SPStakerStrategy (in Staker.sol) (manifest row 64)"
+source = { repo = "sherlock-audit/2025-05-yearn-ybold", commit = "5e349f044dd047013a654aac90d09d57c297bec3", project = "yv3-liquityv2-sp-strategy" }
+
+[[target]]
+id = "2025-05-yearn-ybold-liquityv2spstrategy"
+project = "/tmp/eval/projects/2025-05-yearn-ybold/yv3-liquityv2-sp-strategy"
+contract = "src/Strategy.sol"
+label = "2025-05-yearn-ybold: LiquityV2SPStrategy (in Strategy.sol) (manifest row 65)"
+source = { repo = "sherlock-audit/2025-05-yearn-ybold", commit = "5e349f044dd047013a654aac90d09d57c297bec3", project = "yv3-liquityv2-sp-strategy" }
+
+[[target]]
+id = "2025-07-cap-stakedcap"
+project = "/tmp/eval/projects/2025-07-cap/cap-contracts"
+contract = "contracts/token/StakedCap.sol"
+label = "2025-07-cap: StakedCap (manifest row 66)"
+source = { repo = "sherlock-audit/2025-07-cap", commit = "54abce169eb24a802036358dff096d1de280e252", project = "cap-contracts" }
+
+[[target]]
+id = "2025-08-gte-perps-gtl"
+project = "/tmp/eval/projects/2025-08-gte-perps"
+contract = "contracts/perps/GTL.sol"
+label = "2025-08-gte-perps: GTL (manifest row 67)"
+source = { repo = "code-423n4/2025-08-gte-perps", commit = "f43e1eedb65e7e0327cfaf4d7608a37d85d2fae7", project = "." }
+
+[[target]]
+id = "2025-11-brix-money-stakeditry"
+project = "/tmp/eval/projects/2025-11-brix-money"
+contract = "src/token/wiTRY/StakediTry.sol"
+label = "2025-11-brix-money: StakediTry (manifest row 68)"
+source = { repo = "code-423n4/2025-11-brix-money", commit = "68bf3dcb7105a1b0ed88b97a57691b0a6230e4e9", project = "." }
+
+[[target]]
+id = "2025-11-brix-money-stakeditryv2"
+project = "/tmp/eval/projects/2025-11-brix-money"
+contract = "src/token/wiTRY/StakediTryCooldown.sol"
+label = "2025-11-brix-money: StakediTryV2 (in StakediTryCooldown.sol) (manifest row 69)"
+source = { repo = "code-423n4/2025-11-brix-money", commit = "68bf3dcb7105a1b0ed88b97a57691b0a6230e4e9", project = "." }
+
+[[target]]
+id = "2025-11-brix-money-stakeditrycrosschain"
+project = "/tmp/eval/projects/2025-11-brix-money"
+contract = "src/token/wiTRY/StakediTryCrosschain.sol"
+label = "2025-11-brix-money: StakediTryCrosschain (manifest row 70)"
+source = { repo = "code-423n4/2025-11-brix-money", commit = "68bf3dcb7105a1b0ed88b97a57691b0a6230e4e9", project = "." }
+
+[[target]]
+id = "2025-11-brix-money-stakeditryfastredeem"
+project = "/tmp/eval/projects/2025-11-brix-money"
+contract = "src/token/wiTRY/StakediTryFastRedeem.sol"
+label = "2025-11-brix-money: StakediTryFastRedeem (manifest row 71)"
+source = { repo = "code-423n4/2025-11-brix-money", commit = "68bf3dcb7105a1b0ed88b97a57691b0a6230e4e9", project = "." }
+
+[[target]]
+id = "2025-11-sukukfi-erc7575vaultupgradeable"
+project = "/tmp/eval/projects/2025-11-sukukfi"
+contract = "src/ERC7575VaultUpgradeable.sol"
+label = "2025-11-sukukfi: ERC7575VaultUpgradeable (manifest row 72)"
+source = { repo = "code-423n4/2025-11-sukukfi", commit = "18fe2578cf1c6203dac7ff21513533010f3dda3e", project = "." }
+
+[[target]]
+id = "2025-11-sukukfi-werc7575vault"
+project = "/tmp/eval/projects/2025-11-sukukfi"
+contract = "src/WERC7575Vault.sol"
+label = "2025-11-sukukfi: WERC7575Vault (manifest row 73)"
+source = { repo = "code-423n4/2025-11-sukukfi", commit = "18fe2578cf1c6203dac7ff21513533010f3dda3e", project = "." }
+
+[[target]]
+id = "2025-12-panoptic-collateraltracker"
+project = "/tmp/eval/projects/2025-12-panoptic"
+contract = "contracts/CollateralTracker.sol"
+label = "2025-12-panoptic: CollateralTracker (manifest row 74)"
+source = { repo = "code-423n4/2025-12-panoptic", commit = "fe557748210a529ae414d7c487b6514be0d9e220", project = "." }
+
+[[target]]
+id = "2026-04-monetrix-susdm"
+project = "/tmp/eval/projects/2026-04-monetrix"
+contract = "src/tokens/sUSDM.sol"
+label = "2026-04-monetrix: sUSDM (manifest row 75)"
+source = { repo = "code-423n4/2026-04-monetrix", commit = "3d94be1361ca01d959f9165a78f0d75c5657fe3e", project = "." }
