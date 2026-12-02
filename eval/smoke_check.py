@@ -264,6 +264,31 @@ def main():
     seeds = [x for x in cmds if "--fuzz-seed" in x["cmd"]]
     check("run", "every fuzz campaign saved with its seed", bool(seeds),
           f"{len(seeds)} campaigns with --fuzz-seed")
+    dumped = [c for c in halmos if "--dump-smt-queries" in c]
+    check("run", "every Halmos process dumped its SMT queries, as the frozen settings say",
+          halmos and len(dumped) == len(halmos) and man["config"]["runner"].get("dump_smt_queries") is True,
+          f"{len(dumped)} of {len(halmos)} with --dump-smt-queries")
+    proved_on, queried, missing, size = 0, 0, [], 0
+    for t in targets:
+        rp = os.path.join(a.out, t["id"], "result.json")
+        kept = (files.read_json(rp).get("archive") or {}) if os.path.exists(rp) else {}
+        rec = os.path.join(a.out, t["id"], "logs", "prove.checks.jsonl")
+        if not os.path.exists(rec):
+            continue
+        proved_on += 1
+        if "work/test/generated" not in kept.get("sources", []):
+            missing.append(f"{t['id']}: no proof")
+        if kept.get("smt_queries"):
+            queried += 1
+            size += kept["smt_queries"]["bytes"]
+        else:
+            missing.append(f"{t['id']}: no queries")
+    for root, _, fnames in os.walk(a.out):
+        if "archive" in root.split(os.sep):
+            size += sum(os.path.getsize(os.path.join(root, f)) for f in fnames if not f.endswith(".tar.gz"))
+    check("run", "every target that ran Halmos archived its generated proof and its compressed queries",
+          proved_on and not missing, f"{proved_on} targets; {queried} with queries; "
+          f"archives {size / 1e6:.1f} MB" + (f"; missing: {', '.join(missing)}" if missing else ""))
     width = max(len(x[1]) for x in lines)
     for tid, what, res, evidence in lines:
         print(f"{res:4}  {tid:18} {what:{width}}  {evidence}")

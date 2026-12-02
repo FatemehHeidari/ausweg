@@ -48,6 +48,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -355,6 +356,8 @@ def prove(run, work, target, window, logdir, tag, mutant=False, only=None, hooks
         "EVAL_CHECK_RECORD": record,
         "EVAL_LOG_DIR": os.path.join(logdir, f"{tag}.halmos"),
     }
+    if run.cfg.get("runner", {}).get("dump_smt_queries"):
+        extra["EVAL_DUMP_SMT"] = "1"
     if limits.get("branch_query_ms") is not None:
         extra["EVAL_BRANCH_TIMEOUT"] = f"{limits['branch_query_ms']}ms"
     if only:
@@ -644,6 +647,8 @@ def solver_baselines(run, work, clean, classes, limits, logs, hooks):
             "EVAL_CHECK_RECORD": record,
             "EVAL_LOG_DIR": os.path.join(logs, f"{tag}.halmos"),
         }
+        if run.cfg.get("runner", {}).get("dump_smt_queries"):
+            extra["EVAL_DUMP_SMT"] = "1"
         if limits.get("branch_query_ms") is not None:
             extra["EVAL_BRANCH_TIMEOUT"] = f"{limits['branch_query_ms']}ms"
         if only:
@@ -816,13 +821,13 @@ def run_target(run, t, original_hash):
         res["class"] = "other inconclusive" if built is False else "unfinished"
         res["why"] = "the project does not build" if built is False else "the target's budget was spent"
         res["baselines"] = {"not_run": f"no proof to run again: {res['why']}"}
-        return finish(res, t, original_hash, started, window)
+        return finish(res, t, original_hash, started, window, tdir)
     name = os.path.splitext(os.path.basename(t["contract"]))[0]
     abi = files.read_json(os.path.join(work, "out", os.path.basename(t["contract"]), f"{name}.json"))["abi"]
     if not window.can_start():
         res.update({"class": "unfinished", "why": "the target's budget was spent before the proof",
                     "baselines": {"not_run": "no proof to run again: the target's budget was spent before it"}})
-        return finish(res, t, original_hash, started, window)
+        return finish(res, t, original_hash, started, window, tdir)
     clean = prove(run, work, t["contract"], window, logs, "prove", only=hooks.get("only_checks"), hooks=hooks)
     classes = check_classes(clean)
     replay_budget = ReplayBudget(limits["replay_seconds"])
@@ -851,10 +856,53 @@ def run_target(run, t, original_hash):
     if t.get("mutate"):
         res["mutation"] = run_mutants(run, t, work, name, abi, classes, replay_budget, logs, hooks, limits)
     res["replay_seconds_left"] = round(replay_budget.left(), 3)
-    return finish(res, t, original_hash, started, window)
+    return finish(res, t, original_hash, started, window, tdir)
 
 
-def finish(res, t, original_hash, started, window):
+# What archive() keeps of each project copy (the target's and each mutant's).
+ARCHIVED_DIRS = (os.path.join("test", "generated"), os.path.join("test", "eval-replay"))
+
+
+def archive(tdir):
+    """Keep what the records need from the project copies under `tdir`, so a
+    bundle without the copies is complete: the generated proofs and replay
+    tests go to <tdir>/archive/<copy>/..., and every SMT query directory
+    Halmos dumped (<tag>.halmos/smt) goes, compressed, to
+    <tdir>/archive/smt-queries.tar.gz and is then removed. Returns what it
+    kept."""
+    out = os.path.join(tdir, "archive")
+    copies = [os.path.join(tdir, "work")]
+    mutants = os.path.join(tdir, "mutants")
+    if os.path.isdir(mutants):
+        copies += [os.path.join(mutants, m) for m in sorted(os.listdir(mutants))]
+    kept = {"sources": [], "smt_queries": None}
+    for c in copies:
+        for d in ARCHIVED_DIRS:
+            src = os.path.join(c, d)
+            if os.path.isdir(src):
+                rel = os.path.relpath(src, tdir)
+                shutil.copytree(src, os.path.join(out, rel), dirs_exist_ok=True)
+                kept["sources"].append(rel)
+    dumps = []
+    for root, dirs, _ in os.walk(os.path.join(tdir, "logs")):
+        if os.path.basename(root) == "smt" and root.endswith(f".halmos{os.sep}smt"):
+            dumps.append(root)
+            dirs[:] = []
+    if dumps:
+        os.makedirs(out, exist_ok=True)
+        path = os.path.join(out, "smt-queries.tar.gz")
+        with tarfile.open(path, "w:gz") as tar:
+            for d in sorted(dumps):
+                tar.add(d, arcname=os.path.relpath(d, tdir))
+        for d in dumps:
+            shutil.rmtree(d, ignore_errors=True)
+        kept["smt_queries"] = {"file": os.path.relpath(path, tdir), "bytes": os.path.getsize(path),
+                               "dirs": len(dumps)}
+    return kept
+
+
+def finish(res, t, original_hash, started, window, tdir):
+    res["archive"] = archive(tdir)
     res["original_unchanged"] = mutate.tree_hash(t["project"]) == original_hash
     res["seconds"] = round(time.monotonic() - started, 3)
     res["target_budget_left"] = round(window.left(), 3)

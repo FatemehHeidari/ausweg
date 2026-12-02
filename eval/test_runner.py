@@ -13,9 +13,11 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import time
+import tomllib
 import unittest
 from unittest import mock
 
@@ -286,6 +288,41 @@ class TheRepairPrunesNothingItCannotJustify(Tmp):
         self.assertIsNone(built, rec)
         self.assertEqual(slow.cmd.call_count, 1)
         self.assertTrue(os.path.exists(self.p("src/SuperPool.sol")))
+
+
+class EachTargetKeepsWhatItsRecordsNeed(Tmp):
+    """The pilot's bundle left out the project copies, and with them the
+    generated proofs and replay tests; the VM was then deleted."""
+
+    def test_proofs_replay_tests_and_compressed_queries_are_archived(self):
+        t = self.tmp
+        write(self.p("work", "test", "generated", "V.proof.t.sol"), "proof")
+        write(self.p("work", "test", "eval-replay", "AuswegEvalTrace_target_redeem.t.sol"), "trace")
+        write(self.p("work", "src", "V.sol"), "source")
+        write(self.p("mutants", "m000", "test", "generated", "V.proof.t.sol"), "mutant proof")
+        write(self.p("logs", "prove.halmos", "smt", "check_a", "q1.smt2"), "(check-sat)")
+        write(self.p("logs", "mutant000", "prove.halmos", "smt", "check_a", "q1.smt2"), "(check-sat)")
+        write(self.p("logs", "solver-yices.halmos", "smt", "check_a", "q1.smt2"), "(check-sat)")
+        kept = runner.archive(t)
+        self.assertEqual(sorted(kept["sources"]), ["mutants/m000/test/generated", "work/test/eval-replay",
+                                                   "work/test/generated"])
+        self.assertEqual(files.read_text(self.p("archive", "work", "test", "generated", "V.proof.t.sol")), "proof")
+        self.assertFalse(os.path.exists(self.p("archive", "work", "src")))
+        self.assertEqual(kept["smt_queries"]["dirs"], 3)
+        with tarfile.open(self.p("archive", "smt-queries.tar.gz")) as tar:
+            names = tar.getnames()
+        self.assertIn("logs/prove.halmos/smt/check_a/q1.smt2", names)
+        self.assertIn("logs/solver-yices.halmos/smt/check_a/q1.smt2", names)
+        self.assertFalse(os.path.exists(self.p("logs", "prove.halmos", "smt")))
+
+    def test_a_target_with_no_copy_archives_nothing(self):
+        self.assertEqual(runner.archive(self.tmp), {"sources": [], "smt_queries": None})
+
+    def test_the_frozen_settings_dump_queries(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        for cfg in ("config.toml", os.path.join("pilot", "config.toml")):
+            with open(os.path.join(here, cfg), "rb") as f:
+                self.assertIs(tomllib.load(f)["runner"]["dump_smt_queries"], True, cfg)
 
 
 class ForgeDoesNotLintAfterBuilds(unittest.TestCase):
@@ -695,6 +732,21 @@ class TheWrapperPinsTheBranchTimeout(Tmp):
         self.assertEqual(rec["args"], ["--root", self.p("work"), "--contract", "VProof", "--loop", "2"])
         self.assertEqual((rec["halmos_exitcodes"], rec["num_bounded_loops"]), ([0], [0]))
         self.assertEqual(rec["executables_used"], {"/x/solver": 2})
+
+    def test_with_dumps_on_each_check_writes_its_queries_to_its_own_directory(self):
+        """The pilot's VM was deleted with no SMT queries kept: the runner never
+        asked for them, and pinned code cannot regenerate the exact set."""
+        with mock.patch.dict(os.environ, {"EVAL_DUMP_SMT": "1"}):
+            r = self.wrapper()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        a = json.loads(files.read_lines(self.p("argv"))[0])
+        self.assertIn("--dump-smt-queries", a)
+        self.assertEqual(a[a.index("--dump-smt-directory") + 1], self.p("logs", "smt", "check_a"))
+
+    def test_without_dumps_halmos_is_not_asked_for_queries(self):
+        with mock.patch.dict(os.environ, {"EVAL_DUMP_SMT": ""}):
+            self.wrapper()
+        self.assertNotIn("--dump-smt-queries", json.loads(files.read_lines(self.p("argv"))[0]))
 
     def test_a_second_branch_timeout_is_refused(self):
         r = self.wrapper("--solver-timeout-branching", "5ms")

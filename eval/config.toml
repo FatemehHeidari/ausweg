@@ -5,6 +5,10 @@
 [runner]
 machine = "one Linux VM per shard, all of one type: 2 dedicated vCPUs, one run at a time"
 allow_version_mismatch = false
+# Halmos dumps each check's assertion queries (--dump-smt-queries), for the
+# target's proof, its mutants and the solver comparisons alike; the runner
+# compresses them into <target>/archive/smt-queries.tar.gz.
+dump_smt_queries = true
 
 # Each tool's path, under the prefix eval/setup_vm.sh installs into, and the
 # version it must report. The runner reaches each tool through a logging shim

@@ -11,7 +11,9 @@ would read Halmos's own.
 
 Set by the runner: EVAL_REAL_HALMOS, EVAL_CHECK_CAP (seconds),
 EVAL_TARGET_DEADLINE (Unix time), EVAL_CHECK_RECORD (JSON lines),
-EVAL_LOG_DIR, and EVAL_BRANCH_TIMEOUT, given to every Halmos process as
+EVAL_LOG_DIR, EVAL_DUMP_SMT ("1": each check's assertion queries go to
+<EVAL_LOG_DIR>/smt/<check> through Halmos's --dump-smt-queries and
+--dump-smt-directory), and EVAL_BRANCH_TIMEOUT, given to every Halmos process as
 --solver-timeout-branching. EVAL_ONLY_CHECKS (comma-separated names) runs a
 subset, for the runner's own tests.
 
@@ -111,9 +113,11 @@ def main():
         # Only the time to the first counterexample changes, not any result.
         checks = ([c for c in checks if c.startswith("check_exit_")]
                   + [c for c in checks if not c.startswith("check_exit_")])
+    dump = os.environ.get("EVAL_DUMP_SMT") == "1"
     if not checks:
         # Nothing to split: run Halmos as ausweg asked.
-        os.execv(real, [real] + args + pinned)
+        extra = ["--dump-smt-queries", "--dump-smt-directory", os.path.join(log_dir, "smt", "all")] if dump else []
+        os.execv(real, [real] + args + pinned + extra)
 
     base = list(args)
     i = base.index("--json-output")
@@ -125,6 +129,8 @@ def main():
         if os.path.exists(jk):
             os.remove(jk)
         cmd = [real] + base + pinned + ["--match-test", f"^{name}\\(", "--json-output", jk]
+        if dump:
+            cmd += ["--dump-smt-queries", "--dump-smt-directory", os.path.join(log_dir, "smt", name)]
         limit = min(cap, target_deadline - time.time())
         started = time.time()
         rec = {"check": name, "cmd": cmd, "args": base, "start": started,
