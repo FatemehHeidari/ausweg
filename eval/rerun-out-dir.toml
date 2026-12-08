@@ -1,0 +1,39 @@
+# The rerun after patch 22: the five evaluation targets that build but set
+# another output directory than out/, where ausweg read ./out and stopped
+# (Noya in the run at 949e3c7; the other four in the lockfile rerun at
+# 9aad453). Same entries as eval/targets.toml; their earlier outcomes stand
+# as recorded, this run is reported beside them.
+[[target]]
+id = "2024-04-noya-accountingmanager"
+project = "/tmp/eval/projects/2024-04-noya"
+contract = "contracts/accountingManager/AccountingManager.sol"
+label = "2024-04-noya: AccountingManager (manifest row 17)"
+source = { repo = "code-423n4/2024-04-noya", commit = "9c79b332eff82011dcfa1e8fd51bad805159d758", project = "." }
+
+[[target]]
+id = "2024-07-dittoeth-ydusd"
+project = "/tmp/eval/projects/2024-07-dittoeth"
+contract = "contracts/tokens/yDUSD.sol"
+label = "2024-07-dittoeth: yDUSD (manifest row 30)"
+source = { repo = "code-423n4/2024-07-dittoeth", commit = "ca3c5bf8e13d0df6a2c1f8a9c66ad95bbad35bce", project = "." }
+
+[[target]]
+id = "2024-07-exactly-stacking-contracts-market"
+project = "/tmp/eval/projects/2024-07-exactly-stacking-contracts/protocol"
+contract = "contracts/Market.sol"
+label = "2024-07-exactly-stacking-contracts: Market (manifest row 31)"
+source = { repo = "sherlock-audit/2024-07-exactly-stacking-contracts", commit = "2b1c81f6a8656cd067af9d558300f820bfbab625", project = "protocol" }
+
+[[target]]
+id = "2024-07-exactly-stacking-contracts-stakedexa"
+project = "/tmp/eval/projects/2024-07-exactly-stacking-contracts/protocol"
+contract = "contracts/StakedEXA.sol"
+label = "2024-07-exactly-stacking-contracts: StakedEXA (manifest row 32)"
+source = { repo = "sherlock-audit/2024-07-exactly-stacking-contracts", commit = "2b1c81f6a8656cd067af9d558300f820bfbab625", project = "protocol" }
+
+[[target]]
+id = "2024-06-new-scope-curatedvault"
+project = "/tmp/eval/projects/2024-06-new-scope/zerolend-one"
+contract = "contracts/core/vaults/CuratedVault.sol"
+label = "2024-06-new-scope: CuratedVault (manifest row 40)"
+source = { repo = "sherlock-audit/2024-06-new-scope", commit = "ca343480aeae0fc490f4a8b6ea46d6389077a013", project = "zerolend-one" }

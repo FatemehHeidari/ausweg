@@ -1,8 +1,8 @@
 //! Foundry adapter (Step 4 architecture). Behind a trait so the pipeline can be
 //! tested without Foundry installed.
 
-use anyhow::{Context, Result};
-use std::path::Path;
+use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Debug, Clone)]
@@ -268,6 +268,13 @@ pub trait Forge {
     fn test_with_halmos_build(&self, repo: &Path, test_file: &str) -> Result<TestResult> {
         self.test(repo, test_file)
     }
+    /// The project's build output directory as its configuration sets it
+    /// (`out` in foundry.toml, or FOUNDRY_OUT), relative to `repo` unless
+    /// absolute. Artifacts are read from `repo.join(out_dir)`, and Halmos is
+    /// told the same directory. The default is Foundry's own, `out`.
+    fn out_dir(&self, _repo: &Path) -> Result<PathBuf> {
+        Ok(PathBuf::from("out"))
+    }
     /// Build and report errors with positions. The default has no positions.
     fn build_json(&self, repo: &Path) -> Result<BuildJson> {
         let b = self.build(repo)?;
@@ -311,6 +318,24 @@ impl ForgeCli {
 }
 
 impl Forge for ForgeCli {
+    fn out_dir(&self, repo: &Path) -> Result<PathBuf> {
+        // The same binary and environment as the builds, so the directory is
+        // the one those builds wrote.
+        let out = Command::new(&self.bin)
+            .args(["config", "--json"])
+            .envs(self.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .current_dir(repo)
+            .output()
+            .with_context(|| format!("running `{} config --json`", self.bin))?;
+        if !out.status.success() {
+            bail!(
+                "`forge config --json` failed:\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        out_dir_of_config(&String::from_utf8_lossy(&out.stdout))
+    }
+
     fn build(&self, repo: &Path) -> Result<BuildResult> {
         let (ok, output) = self.run(repo, &["build"])?;
         Ok(BuildResult { ok, output })
@@ -374,6 +399,16 @@ impl Forge for ForgeCli {
 
 /// Reads `forge build --json`. Anything that is not the expected JSON counts as a
 /// failed build without positions, with the raw text kept for the message.
+/// The `out` setting of `forge config --json` output.
+pub fn out_dir_of_config(json: &str) -> Result<PathBuf> {
+    let v: serde_json::Value =
+        serde_json::from_str(json).context("`forge config --json` printed no JSON")?;
+    match v.get("out").and_then(|o| o.as_str()) {
+        Some(o) if !o.is_empty() => Ok(PathBuf::from(o)),
+        _ => bail!("`forge config --json` has no `out`"),
+    }
+}
+
 pub fn parse_build_json(stdout: &str, stderr: &str) -> BuildJson {
     let raw = format!("{stdout}{stderr}");
     let Ok(v) = serde_json::from_str::<serde_json::Value>(stdout.trim()) else {
@@ -616,6 +651,24 @@ fn closing_bracket(s: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_output_directory_from_forge_config() {
+        let dir = |out: &str| {
+            out_dir_of_config(&format!(r#"{{"src":"src","out":"{out}","libs":["lib"]}}"#))
+        };
+        assert_eq!(dir("out").unwrap(), PathBuf::from("out"));
+        assert_eq!(
+            dir("artifacts/foundry").unwrap(),
+            PathBuf::from("artifacts/foundry")
+        );
+        assert_eq!(
+            dir("/tmp/build/out").unwrap(),
+            PathBuf::from("/tmp/build/out")
+        );
+        assert!(out_dir_of_config(r#"{"src":"src"}"#).is_err());
+        assert!(out_dir_of_config("not json").is_err());
+    }
 
     #[test]
     fn parses_names_and_reasons() {

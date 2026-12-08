@@ -1087,6 +1087,7 @@ fn smt_log(proof_contract: &str) -> PathBuf {
 
 fn run_halmos(
     repo: &Path,
+    out: &Path,
     proof_contract: &str,
     opts: &ProveOptions,
     early_exit: bool,
@@ -1115,6 +1116,8 @@ fn run_halmos(
     cmd.arg("--root")
         .arg(repo)
         .args(["--contract", proof_contract])
+        .arg("--forge-build-out")
+        .arg(out)
         .arg("--solver-command")
         .arg(format!("{} smt", exe.display()))
         .arg("--solver-timeout-assertion")
@@ -1352,6 +1355,9 @@ struct Prepared {
     proof: Proof,
     proof_contract: String,
     test_rel: PathBuf,
+    /// The build output directory, relative to the repo unless absolute:
+    /// where the vault's artifact was read, and what Halmos is told.
+    out: PathBuf,
 }
 
 fn prepare(
@@ -1380,7 +1386,8 @@ fn prepare(
             build.output
         );
     }
-    let mut abi = Abi::load(repo, file_name, &target.name)?;
+    let out = forge.out_dir(repo)?;
+    let mut abi = Abi::load(&repo.join(&out), file_name, &target.name)?;
     let import_path = format!("../../{}", contract.display());
     let kind = crate::asyncproof::kind(&abi);
     match kind {
@@ -1390,7 +1397,7 @@ fn prepare(
     let asset_argument = find_asset(repo, forge, &target.name, &import_path, &mut abi)?;
     let mut proof = match kind {
         Some(progress) => {
-            let stored = crate::abi::load_stored_totals(repo, file_name, &target.name);
+            let stored = crate::abi::load_stored_totals(&repo.join(&out), file_name, &target.name);
             let (style, learned) = probe(
                 repo,
                 forge,
@@ -1447,6 +1454,7 @@ fn prepare(
         proof,
         proof_contract,
         test_rel,
+        out,
     })
 }
 
@@ -1532,9 +1540,10 @@ pub fn run(
         proof,
         proof_contract,
         test_rel,
+        out,
     } = prepare(repo, contract, forge, opts.price, opts.bound_amounts)?;
 
-    let (checks, log) = run_halmos(repo, &proof_contract, opts, false)?;
+    let (checks, log) = run_halmos(repo, &out, &proof_contract, opts, false)?;
     let Some(mut checks) = checks else {
         bail!("Halmos did not run the proof:\n{}", log_tail(&log));
     };
@@ -1582,7 +1591,7 @@ pub fn run(
         .map(|c| c.name.clone())
         .collect();
     if opts.mutation && !proved.is_empty() {
-        report.mutation = Some(score(repo, &target, &proof_contract, &proved, opts)?);
+        report.mutation = Some(score(repo, &out, &target, &proof_contract, &proved, opts)?);
     }
     report.seconds = started.elapsed().as_secs_f64();
     Ok(report)
@@ -1590,6 +1599,7 @@ pub fn run(
 
 fn score(
     repo: &Path,
+    out: &Path,
     target: &Target,
     proof_contract: &str,
     proved: &[String],
@@ -1609,7 +1619,7 @@ fn score(
             m.change
         );
         fs::write(&file, &m.source)?;
-        let (checks, _) = run_halmos(&sandbox.root, proof_contract, opts, true)?;
+        let (checks, _) = run_halmos(&sandbox.root, out, proof_contract, opts, true)?;
         let (outcome, caught_by, timed_out) = match checks {
             None => (ProofOutcome::Invalid, Vec::new(), Vec::new()),
             Some(checks) => {
@@ -1761,6 +1771,7 @@ pub struct BenchReport {
 /// One check with one solver, stopped at the cap.
 fn bench_one(
     repo: &Path,
+    out: &Path,
     test_contract: &str,
     check: &str,
     solver: &str,
@@ -1776,6 +1787,8 @@ fn bench_one(
     cmd.arg("--root")
         .arg(repo)
         .args(["--contract", test_contract])
+        .arg("--forge-build-out")
+        .arg(out)
         .arg("--match-test")
         .arg(format!("^{check}\\("))
         .arg("--solver-timeout-assertion")
@@ -1854,7 +1867,7 @@ pub fn bench(
     forge: &dyn Forge,
     opts: &BenchOptions,
 ) -> Result<BenchReport> {
-    let (name, test_contract, test_file, all) = match target {
+    let (name, test_contract, test_file, all, out) = match target {
         BenchTarget::Proof(contract) => {
             let p = prepare(repo, contract, forge, opts.price, opts.bound_amounts)?;
             (
@@ -1862,6 +1875,7 @@ pub fn bench(
                 p.proof_contract,
                 p.test_rel,
                 p.proof.checks,
+                p.out,
             )
         }
         BenchTarget::Suite { file, contract } => {
@@ -1873,7 +1887,8 @@ pub fn bench(
                 .file_name()
                 .and_then(|f| f.to_str())
                 .context("suite path has no file name")?;
-            let abi = Abi::load(repo, file_name, contract)?;
+            let out = forge.out_dir(repo)?;
+            let abi = Abi::load(&repo.join(&out), file_name, contract)?;
             let mut names: Vec<String> = abi
                 .items
                 .iter()
@@ -1886,6 +1901,7 @@ pub fn bench(
                 contract.clone(),
                 file.clone(),
                 names,
+                out,
             )
         }
     };
@@ -1897,7 +1913,7 @@ pub fn bench(
     for check in checks {
         let mut cells = Vec::new();
         for solver in &opts.solvers {
-            let cell = bench_one(repo, &test_contract, check, solver, opts)?;
+            let cell = bench_one(repo, &out, &test_contract, check, solver, opts)?;
             eprintln!("  {} with {solver}: {}", label(check), cell.text());
             cells.push(cell);
         }
@@ -2433,9 +2449,14 @@ mod tests {
     struct ProbeForge {
         answer: TestResult,
         probes: std::cell::Cell<usize>,
+        /// What `forge config` would give as `out`; None: Foundry's default.
+        out: Option<PathBuf>,
     }
 
     impl Forge for ProbeForge {
+        fn out_dir(&self, _: &Path) -> Result<PathBuf> {
+            Ok(self.out.clone().unwrap_or_else(|| PathBuf::from("out")))
+        }
         fn build(&self, _: &Path) -> Result<crate::forge::BuildResult> {
             Ok(crate::forge::BuildResult {
                 ok: true,
@@ -2502,12 +2523,103 @@ mod tests {
     }
 
     fn prepare_with(dir: &Path, answer: TestResult) -> (Result<Prepared>, usize) {
+        prepare_out(dir, answer, None)
+    }
+    fn prepare_out(
+        dir: &Path,
+        answer: TestResult,
+        out: Option<PathBuf>,
+    ) -> (Result<Prepared>, usize) {
         let forge = ProbeForge {
             answer,
             probes: std::cell::Cell::new(0),
+            out,
         };
         let p = prepare(dir, Path::new("src/PoolVault.sol"), &forge, true, false);
         (p, forge.probes.get())
+    }
+
+    #[test]
+    fn reads_the_vault_from_the_configured_output_directory() {
+        // Noya sets `out = "artifactsFoundry"`, Exactly `out =
+        // "artifacts/foundry"`: ausweg read ./out and stopped at "reading
+        // ./out/Market.sol/Market.json: No such file or directory".
+        let ok = |dir: &Path, out: Option<PathBuf>| {
+            let (p, _) = prepare_out(dir, TestResult::default(), out);
+            p.map(|p| p.out)
+        };
+
+        // Default: out/.
+        let dir = pool_project(OZ_CTOR);
+        assert_eq!(ok(dir.path(), None).unwrap(), PathBuf::from("out"));
+
+        // Relative: the artifact is only under artifacts/foundry/.
+        let custom = dir.path().join("artifacts/foundry");
+        fs::create_dir_all(&custom).unwrap();
+        fs::rename(
+            dir.path().join("out/PoolVault.sol"),
+            custom.join("PoolVault.sol"),
+        )
+        .unwrap();
+        let e = ok(dir.path(), None).unwrap_err().to_string();
+        assert!(e.contains("out/PoolVault.sol/PoolVault.json"), "{e}");
+        assert_eq!(
+            ok(dir.path(), Some("artifacts/foundry".into())).unwrap(),
+            PathBuf::from("artifacts/foundry")
+        );
+
+        // Absolute: outside the project altogether.
+        let elsewhere = tempfile::tempdir().unwrap();
+        fs::rename(
+            custom.join("PoolVault.sol"),
+            elsewhere.path().join("PoolVault.sol"),
+        )
+        .unwrap();
+        assert_eq!(
+            ok(dir.path(), Some(elsewhere.path().to_path_buf())).unwrap(),
+            elsewhere.path()
+        );
+    }
+
+    #[test]
+    fn halmos_is_told_the_output_directory() {
+        // Halmos builds with the project's settings but reads `out` unless
+        // told otherwise.
+        let dir = tempfile::tempdir().unwrap();
+        let args = dir.path().join("args");
+        let halmos = dir.path().join("halmos");
+        fs::write(
+            &halmos,
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > {}\nexit 1\n",
+                args.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&halmos, fs::Permissions::from_mode(0o755)).unwrap();
+        let opts = ProveOptions {
+            halmos: halmos.display().to_string(),
+            forge_bin: "forge".into(),
+            solver_timeout: 10,
+            price: true,
+            bound_amounts: false,
+            mutation: false,
+            max_mutants: 0,
+            loop_bound: None,
+            check: crate::smt::CheckMode::Off,
+            check_timeout: 1,
+        };
+        for out in ["out", "artifacts/foundry", "/abs/build"] {
+            let _ = run_halmos(dir.path(), Path::new(out), "PoolVaultProof", &opts, true);
+            let a = fs::read_to_string(&args).unwrap();
+            let a: Vec<&str> = a.lines().collect();
+            let i = a
+                .iter()
+                .position(|x| *x == "--forge-build-out")
+                .expect("--forge-build-out");
+            assert_eq!(a[i + 1], out);
+        }
     }
 
     #[test]

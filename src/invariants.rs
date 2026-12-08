@@ -218,7 +218,7 @@ pub fn run(
             describe_errors(&build)
         );
     }
-    let abi = Abi::load(repo, file_name, &target.name)?;
+    let abi = Abi::load(&repo.join(forge.out_dir(repo)?), file_name, &target.name)?;
 
     // Stage 2: plan.
     let decl = declaration(&target.source, &target.name);

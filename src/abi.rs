@@ -118,12 +118,10 @@ impl Abi {
         })
     }
 
-    /// Reads `out/<file_name>/<contract>.json` under the repo.
-    pub fn load(repo: &Path, file_name: &str, contract: &str) -> Result<Self> {
-        let path = repo
-            .join("out")
-            .join(file_name)
-            .join(format!("{contract}.json"));
+    /// Reads `<out>/<file_name>/<contract>.json`, `out` being the build
+    /// output directory itself (see `Forge::out_dir`).
+    pub fn load(out: &Path, file_name: &str, contract: &str) -> Result<Self> {
+        let path = out.join(file_name).join(format!("{contract}.json"));
         let json = std::fs::read_to_string(&path).with_context(|| {
             format!(
                 "reading {} (is the contract named after its file?)",
@@ -224,12 +222,10 @@ pub fn stored_totals(json: &str) -> Vec<Stored> {
         .collect()
 }
 
-/// `stored_totals` of `out/<file_name>/<contract>.json` under the repo.
-pub fn load_stored_totals(repo: &Path, file_name: &str, contract: &str) -> Vec<Stored> {
-    let path = repo
-        .join("out")
-        .join(file_name)
-        .join(format!("{contract}.json"));
+/// `stored_totals` of `<out>/<file_name>/<contract>.json`, `out` being the
+/// build output directory itself.
+pub fn load_stored_totals(out: &Path, file_name: &str, contract: &str) -> Vec<Stored> {
+    let path = out.join(file_name).join(format!("{contract}.json"));
     std::fs::read_to_string(path)
         .map(|json| stored_totals(&json))
         .unwrap_or_default()
