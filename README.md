@@ -67,7 +67,7 @@ Two commands generate tests:
 
 One command proves, with no model:
 
-- `ausweg prove` (Step 13): for an ERC-4626 vault, a [Halmos](https://github.com/a16z/halmos) proof that every user can always get out: from every reachable state, each user can redeem every share they hold, in one call. Redeeming what `maxRedeem` quotes and withdrawing what `maxWithdraw` quotes are checked too, each reported on its own. Halmos runs with ausweg's own solver back end (`ausweg smt`), which rewrites its bit-vector queries into integer arithmetic. The rewrite is meant to preserve `unsat`: if the integer query is unsatisfiable, so is Halmos's, with its arithmetic refined as Halmos refines it. That direction is argued from the code (Step 20); for two rewrites, addition and solc's checked subtraction, it is proved in Lean 4 (see [`lean/`](lean/README.md)), and the rest is not mechanically proved. The converse is not claimed: a `sat` answer is a candidate, whose model is checked against Halmos's query before Halmos gets it, unless the checks are off. A few operations with no simple integer form, such as a bitwise and of two unknown words, become uninterpreted functions: an `unsat` answer still holds, and a `sat` answer goes to a bit-vector solver on the original query.
+- `ausweg prove` (Step 13): for an ERC-4626 vault, a [Halmos](https://github.com/a16z/halmos) proof that every user can always get out: from every reachable state, each user can redeem every share they hold, in one call. Redeeming what `maxRedeem` quotes and withdrawing what `maxWithdraw` quotes are checked too, each reported on its own. Halmos runs with ausweg's own solver back end (`ausweg smt`), which rewrites its bit-vector queries into integer arithmetic. The rewrite is meant to preserve `unsat`: if the integer query is unsatisfiable, so is Halmos's, with its arithmetic refined as Halmos refines it. That direction is argued from the code (Step 20); for addition, solc's checked subtraction, multiplication, and unsigned division and remainder, the rewrites are proved in Lean 4 (see [`lean/`](lean/README.md)); the rest, including the Rust code that applies them, is not mechanically proved. The converse is not claimed: a `sat` answer is a candidate, whose model is checked against Halmos's query before Halmos gets it, unless the checks are off. A few operations with no simple integer form, such as a bitwise and of two unknown words, become uninterpreted functions: an `unsat` answer still holds, and a `sat` answer goes to a bit-vector solver on the original query.
 
 `ausweg bench` (Step 14) compares `ausweg smt` with Halmos's own solvers on the same checks.
 
@@ -441,7 +441,7 @@ The built-in mutator skips comments, strings, `pragma` and `import` lines, and n
 | `src/prove.rs` | Step 13: writes and runs the Halmos liquidity proof; Step 14: `ausweg bench` |
 | `src/smt.rs` | Step 13: the integer solver back end for Halmos |
 | `src/asyncproof.rs` | Step 15: the probe and the proof for ERC-7540 vaults; Step 16: running totals and the price rule |
-| `lean/` | Lean 4 proofs that two of `src/smt.rs`'s rewrites preserve `unsat` (addition, checked subtraction) |
+| `lean/` | Lean 4 proofs of `src/smt.rs`'s arithmetic rewrites: addition, checked subtraction, multiplication, unsigned division and remainder |
 | `tools/fake_ollama.py` | A stand-in for Ollama that returns hand-written plans, to test the harness with real forge |
 
 `cargo test` runs the unit tests with a scripted model and a fake `forge`, so it needs neither installed.
